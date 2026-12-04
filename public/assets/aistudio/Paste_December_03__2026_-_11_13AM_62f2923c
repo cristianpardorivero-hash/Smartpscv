@@ -1,0 +1,1389 @@
+function actualizarREMPBatch23() {
+// =========================
+  // Parte 1: Inicialización y definición de índices
+  // =========================
+  const ss     = SpreadsheetApp.getActive();
+  const shPac  = ss.getSheetByName('PACIENTE');
+  const shRemp = ss.getSheetByName('REMP');
+  if (!shPac || !shRemp) {
+    SpreadsheetApp.getUi().alert('Faltan las hojas PACIENTE o REMP');
+    return;
+  }
+
+  const dataPac = shPac.getDataRange().getValues();
+  const hdr     = dataPac.shift();
+  const idx     = name => hdr.indexOf(name);
+
+  // Normaliza textos para detectar encabezados y comparar valores.
+  function normalizarTexto(valor) {
+    return String(valor ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  }
+
+  // Busca la primera columna cuyo encabezado coincida con alguno de los nombres.
+  function buscarIndiceEncabezado(nombres) {
+    const encabezadosNormalizados = hdr.map(normalizarTexto);
+
+    for (const nombre of nombres) {
+      const posicion = encabezadosNormalizados.indexOf(normalizarTexto(nombre));
+      if (posicion !== -1) return posicion;
+    }
+
+    // Admite encabezados como "RUN Paciente", "RUT Usuario", etc.
+    return encabezadosNormalizados.findIndex(encabezado =>
+      /^(run|rut)(\s|$)/.test(encabezado) ||
+      encabezado.includes('run del paciente') ||
+      encabezado.includes('rut del paciente') ||
+      encabezado.includes('run usuario') ||
+      encabezado.includes('rut usuario')
+    );
+  }
+
+  // Normaliza el contenido de la columna "Paciente" para detectar duplicados.
+  function normalizarIdentificador(valor) {
+    return String(valor ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .trim()
+      .replace(/\./g, '')
+      .replace(/-/g, '')
+      .replace(/\s+/g, ' ');
+  }
+
+  // Índices de columnas clave
+  // La columna "Paciente" se usa como identificador único.
+  const iIdUsuario             = idx('Paciente');
+  const iEdad                  = idx('Edad Expresada en Años');
+  const iSexo                  = idx('Sexo');
+  const iRCV                   = idx('Riesgo Cardiovascular');
+  const iPauta                 = idx('Pauta de detección de Enfermedad Renal Crónica');
+  const iSys                   = idx('Presión Arterial Sistólica');
+  const iDia                   = idx('Presión Arterial Diastólica');
+  const iHba                   = idx('Resultado-Hemoglobina-Glicosilada');
+  const iLDL                   = idx('Colesterol LDL (mg/dl)');
+  const iEstat                 = idx('Estatina');
+  const iTab                   = idx('Tabaquismo');
+  const iFechaRAC              = idx('Fecha Último RAC');
+  const iFechaCtrl             = idx('Fecha Control');
+  const iVFG                   = idx('Velocidad de Filtración Glomerular (VFG)');
+  const iFondo                 = idx('Vigencia Fondo de Ojo');
+  const iECG                   = idx('Fecha Último Electrocardiograma');
+  const iInsu                  = idx('Insulina');
+  const iDiab                  = idx('Diabetes');
+  const iHip                   = idx('Hipertensión');
+  const iDisli                 = idx('Dislipidemia');
+  const iIAM                   = idx('Antecedentes de Infarto (IAM)');
+  const iACVIsq                = idx('Accidente Cerebro Vascular Isquémico');
+  const iACVHem                = idx('Accidente Cerebro Vascular Hemorragico');
+  const iHipog                 = idx('Hipoglicemia (3 Episodios en 1 año)');
+  const iRiesgoPie             = idx('Estimación del Riesgo de Ulceración del Pie en personas con Diabetes');
+  const iUlceraAmputacion      = idx('¿Historia de Úlcera o Amputación?');
+  const iIMC                   = idx('IMC');
+  const iEstadoNutri           = idx('Estado Nutricional');
+  const iAmputado              = idx('Paciente Amputado Pie Diabético');
+  const iNefropatia            = idx('Nefropatía');
+  const iRetinopatia           = idx('Retinopatía Diabética');
+  const iProtocoloHearts       = idx('Usando Protocolo Hearts.');
+  const iAcidoAcetilsalicilico = idx('Ácido Acetilsalicílico');
+  const iEnalaprilLosartan     = idx('Enalapril, Losartán');
+  const iSedentarismo          = idx('Sedentarismo');
+  const iPodologa              = idx('PODOLOGA');
+  const iEcgEstado             = idx('ECGESTADO');
+  const iTipoAmputacion        = idx('Tipo de Amputación en Pie Diabético');
+  const iEAP = idx('Enfermedad Arterial Periférica (pulsos)');
+const iIC  = idx('Insuficiencia Cardíaca');
+
+  // Validaciones mínimas para calcular correctamente las filas 33, 34 y 35.
+  const columnasFaltantesFila33 = [];
+  if (iIdUsuario === -1) columnasFaltantesFila33.push('Paciente');
+  if (iRCV === -1)       columnasFaltantesFila33.push('Riesgo Cardiovascular');
+  if (iLDL === -1)       columnasFaltantesFila33.push('Colesterol LDL (mg/dl)');
+  if (iSexo === -1)      columnasFaltantesFila33.push('Sexo');
+  if (iEdad === -1)      columnasFaltantesFila33.push('Edad Expresada en Años');
+  if (iAcidoAcetilsalicilico === -1) columnasFaltantesFila33.push('Ácido Acetilsalicílico');
+  if (iEstat === -1)      columnasFaltantesFila33.push('Estatina');
+  if (iIAM === -1)       columnasFaltantesFila33.push('Antecedentes de Infarto (IAM)');
+  if (iACVIsq === -1)    columnasFaltantesFila33.push('Accidente Cerebro Vascular Isquémico');
+  if (iACVHem === -1)    columnasFaltantesFila33.push('Accidente Cerebro Vascular Hemorragico');
+  if (iNefropatia === -1) columnasFaltantesFila33.push('Nefropatía');
+  if (iEAP === -1)        columnasFaltantesFila33.push('Enfermedad Arterial Periférica (pulsos)');
+
+  if (columnasFaltantesFila33.length > 0) {
+    SpreadsheetApp.getUi().alert(
+      'No se pueden calcular correctamente las filas 33, 34 y 35. Faltan estas columnas en la hoja PACIENTE: ' +
+      columnasFaltantesFila33.join(', ')
+    );
+    return;
+  }
+
+
+  // Rangos etarios (15–19 … 80+)
+  const ageRanges = [
+    {min:15,max:19},{min:20,max:24},{min:25,max:29},{min:30,max:34},
+    {min:35,max:39},{min:40,max:44},{min:45,max:49},{min:50,max:54},
+    {min:55,max:59},{min:60,max:64},{min:65,max:69},{min:70,max:74},
+    {min:75,max:79},{min:80,max:999}
+  ];
+  const nCols = ageRanges.length * 2;
+  const nCats = 62;  // categorías 0…61
+
+  // Tablas de acumulación
+  const totals = Array.from({length:nCats}, () => [0,0,0]);
+  const mat    = Array.from({length:nCats}, () => Array(nCols).fill(0));
+  const hoy    = new Date();
+
+  // Las filas 33, 34 y 35 contabilizan personas únicas según la columna "Paciente".
+  const usuariosContadosFila33 = new Set();
+  const usuariosContadosFila34 = new Set();
+  const usuariosContadosFila35 = new Set();
+
+  function parseFecha(f) {
+    if (f instanceof Date) return f;
+    if (!f) return null;
+    const p = String(f).split('/');
+    if (p.length===3) return new Date(+p[2], p[1]-1, +p[0]);
+    return new Date(f);
+  }
+
+  function acum(cat, sexo) {
+    totals[cat][0]++;
+    if (sexo==='M') totals[cat][1]++;
+    else if (sexo==='F') totals[cat][2]++;
+  }
+
+  // =========================
+  // Parte 2: Recolección y acumulación de categorías 0–61
+  // =========================
+  dataPac.forEach(r => {
+    const edad      = parseInt(r[iEdad],10);
+    const sexo      = String(r[iSexo]||'').toUpperCase().trim();
+    const idUsuario = normalizarIdentificador(r[iIdUsuario]);
+
+    // Flags clínicos y valores
+    const diab     = String(r[iDiab]||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim()==='DIABETES';
+    const podV     = String(r[iPodologa]||'').toUpperCase().trim()==='VIGENTE';
+    const rcv      = normalizarTexto(r[iRCV]);
+    const pauta    = String(r[iPauta]||'').toLowerCase().trim();
+    const sys      = parseFloat(r[iSys]);
+    const diaVal   = parseFloat(r[iDia]);
+    let   hba      = r[iHba];
+    if (typeof hba==='string') hba = parseFloat(hba.replace(',','.')); else hba = parseFloat(hba);
+    // LDL: se exige que la celda tenga un valor numérico real.
+    // Si está vacía, contiene solo espacios o no es numérica, no se contabiliza.
+    const ldlRaw        = String(r[iLDL] ?? '').trim();
+    const ldlTieneValor = ldlRaw !== '';
+    const ldl           = ldlTieneValor
+      ? Number(ldlRaw.replace(',', '.'))
+      : NaN;
+    const estat    = String(r[iEstat]||'').toLowerCase().trim();
+    const taba     = String(r[iTab]||'').toLowerCase().trim();
+    const insu     = String(r[iInsu]||'').toLowerCase().trim();
+    const hip      = String(r[iHip]||'').toLowerCase().trim()==='hipertensión';
+    const disli    = String(r[iDisli]||'').toLowerCase().trim()==='dislipidemia';
+    const iam      = String(r[iIAM]||'').toLowerCase().trim()==='antecedentes de infarto (iam)';
+    const acvIsq   = String(r[iACVIsq]||'').toLowerCase().trim()==='accidente cerebro vascular isquémico';
+    const acvHem   = String(r[iACVHem]||'').toLowerCase().trim()==='accidente cerebro vascular hemorragico';
+    const hipog    = String(r[iHipog]||'').toLowerCase().trim()==='si';
+    const rp       = String(r[iRiesgoPie]||'').toLowerCase().trim();
+    const amput0   = String(r[iAmputado]||'').toLowerCase().trim()==='paciente amputado pie diabético';
+    const nefro    = String(r[iNefropatia]||'').toLowerCase().trim()==='nefropatía';
+    const retin    = String(r[iRetinopatia]||'').toLowerCase().trim()==='retinopatía diabética';
+    const protH    = String(r[iProtocoloHearts]||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim()==='si';
+    const acido    = normalizarTexto(r[iAcidoAcetilsalicilico]) === 'acido acetilsalicilico';
+    const enal     = String(r[iEnalaprilLosartan]||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim()==='enalapril, losartán';
+    const sed      = String(r[iSedentarismo]||'').trim();
+
+    const fRAC   = parseFecha(r[iFechaRAC]), okRAC  = fRAC   && (hoy-fRAC)/864e5 <= 365;
+    const fCtrl  = parseFecha(r[iFechaCtrl]), okCtrl = fCtrl  && (hoy-fCtrl)/864e5 <= 365 && r[iVFG]!=='';
+    const fECG   = parseFecha(r[iECG]), okECG  = fECG  && (hoy-fECG)/864e5 <= 365;
+    const fojo   = String(r[iFondo]||'').toLowerCase().trim()==='1. vigente';
+
+    const pa140  = !isNaN(sys) && !isNaN(diaVal) && sys<140 && diaVal<90;
+    const pa150  = !isNaN(sys) && !isNaN(diaVal) && sys<150 && diaVal<90;
+    const catH7  = !isNaN(hba) && hba<7;
+    const catH8  = !isNaN(hba) && hba<8;
+    const cat15  =
+      catH7 &&
+      pa140 &&
+      ldlTieneValor &&
+      Number.isFinite(ldl) &&
+      ldl < 70;
+    // FILA 33: LDL con valor válido menor a 70 y Riesgo Cardiovascular = Alto.
+    const cat16  =
+      ldlTieneValor &&
+      Number.isFinite(ldl) &&
+      ldl < 70 &&
+      rcv === 'alto';
+    const ercAv  = pauta.includes('etapa g5') || pauta.includes('etapa g3b') || pauta.includes('etapa g4');
+
+    const fi = ageRanges.findIndex(g=>edad>=g.min&&edad<=g.max);
+    const b  = fi>=0?fi*2:null;
+    function p(c){ if(fi>=0&&c>=0&&c<nCats){ if(sexo==='M') mat[c][b]++; else mat[c][b+1]++; } }
+
+    // Acumular categorías
+    acum(0,sexo); p(0);
+    if(rcv==='bajo'){ acum(1,sexo); p(1); }
+    if(rcv==='moderado'){ acum(2,sexo); p(2); }
+    if(rcv==='alto'){ acum(3,sexo); p(3); }
+    let catERC = null;
+    if(pauta.includes('sin enfermedad renal')) catERC=4;
+    else if(pauta.includes('etapa g1'))        catERC=5;
+    else if(pauta.includes('etapa g2'))        catERC=6;
+    else if(pauta.includes('etapa g3a'))       catERC=7;
+    else if(pauta.includes('etapa g3b'))       catERC=8;
+    else if(pauta.includes('etapa g4'))        catERC=9;
+    else if(pauta.includes('etapa g5'))        catERC=10;
+    if(catERC!==null){ acum(catERC,sexo); p(catERC); }
+
+    if(pa140 && hip)                   { acum(11,sexo); p(11); }
+    if(pa150 && edad>=80 && hip)       { acum(12,sexo); p(12); }
+    if(catH7 && diab)                  { acum(13,sexo); p(13); }
+    if(catH8 && edad>=80 && diab)      { acum(14,sexo); p(14); }
+    if(cat15 && diab)                  { acum(15,sexo); p(15); }
+    // FILA 33: cuenta una sola vez a cada persona según la columna "Paciente".
+    // No cuenta LDL vacío, no numérico, igual o mayor a 70, ni RCV distinto de Alto.
+    if (
+      cat16 &&
+      idUsuario !== '' &&
+      !usuariosContadosFila33.has(idUsuario)
+    ) {
+      usuariosContadosFila33.add(idUsuario);
+      acum(16,sexo);
+      p(16);
+    }
+    if(estat==='estatina')             { acum(17,sexo); p(17); }
+    if(taba==='tabaquismo')            { acum(18,sexo); p(18); }
+    if(diab && okRAC)                  { acum(19,sexo); p(19); }
+    if(diab && okCtrl)                 { acum(20,sexo); p(20); }
+    if(diab && okRAC && okCtrl)        { acum(21,sexo); p(21); }
+    if(diab && fojo)                   { acum(22,sexo); p(22); }
+    if(diab && okECG)                  { acum(23,sexo); p(23); }
+    if(diab && insu==='insulina')      { acum(24,sexo); p(24); }
+    if(diab && insu==='insulina' && catH7){ acum(25,sexo); p(25); }
+    if(diab && hba>=9)                 { acum(26,sexo); p(26); }
+    if(hip)                            { acum(27,sexo); p(27); }
+    if(diab)                           { acum(28,sexo); p(28); }
+    if(disli)                          { acum(29,sexo); p(29); }
+    if(taba==='tabaquismo')            { acum(30,sexo); p(30); }
+    if(iam)                            { acum(31,sexo); p(31); }
+    if(acvIsq||acvHem)                 { acum(32,sexo); p(32); }
+    if(diab && taba==='tabaquismo')    { acum(33,sexo); p(33); }
+    if(hipog && diab)                  { acum(34,sexo); p(34); }
+    if(diab && rp==='0. riesgo bajo')  { acum(35,sexo); p(35); }
+    if(diab && rp==='1. riesgo moderado'){ acum(36,sexo); p(36); }
+    if(diab && rp==='2. riesgo alto')  { acum(37,sexo); p(37); }
+    if(diab && rp==='3. riesgo máximo'){ acum(38,sexo); p(38); }
+    if(diab && amput0)                 { acum(39,sexo); p(39); }
+    if(diab && hip)                    { acum(40,sexo); p(40); }
+    if(diab && nefro)                  { acum(41,sexo); p(41); }
+    if(diab && iam)                    { acum(42,sexo); p(42); }
+    if(diab && retin)                  { acum(43,sexo); p(43); }
+    if(hip && okRAC)                   { acum(44,sexo); p(44); }
+    if(hip && okRAC && String(r[iVFG])!==''){ acum(45,sexo); p(45); }
+    // FILA 46 se cuenta después
+    if(hip && okCtrl)                  { acum(47,sexo); p(47); }
+    if(hip && protH)                   { acum(48,sexo); p(48); }
+    // IMC categorías 49–52
+    const imcVal = parseFloat(r[iIMC]);
+    if(!isNaN(imcVal)){
+      if(imcVal>=25&&imcVal<=29.9&&edad<65){ acum(49,sexo); p(49); }
+      if(imcVal>=28&&imcVal<=31.9&&edad>=65){ acum(50,sexo); p(50); }
+      if(imcVal>=30&&edad<65)               { acum(51,sexo); p(51); }
+      if(imcVal>=32&&edad>=65)              { acum(52,sexo); p(52); }
+    }
+    if(diab && !isNaN(ldl))             { acum(53,sexo); p(53); }
+    if(acido)                           { acum(54,sexo); p(54); }
+    if(diab && ercAv && enal)           { acum(55,sexo); p(55); }
+    if(diab && (acvIsq||acvHem))        { acum(56,sexo); p(56); }
+    if(sed==='')                        { acum(57,sexo); p(57); }
+    if(diab && podV)                    { acum(58,sexo); p(58); }
+    if(pauta===''||pauta==='no evaluado'){ acum(61,sexo); p(61); }
+  });
+
+  // =========================
+  // Parte 3: Escritura de resultados en REMP
+  // =========================
+  // 1) cat0–3 → filas 12–15
+  for (let c=0; c<=3; c++) {
+    shRemp.getRange(12+c, 3, 1, 3).setValues([totals[c]]);
+    shRemp.getRange(12+c, 6, 1, nCols).setValues([mat[c]]);
+  }
+  // 2) cat27–32 → filas 16–21
+  for (let i=27; i<=32; i++) {
+    const row = 16 + (i-27);
+    shRemp.getRange(row, 3, 1, 3).setValues([totals[i]]);
+    shRemp.getRange(row, 6, 1, nCols).setValues([mat[i]]);
+  }
+  // 3) cat4–10 → filas 88–94
+  for (let i=4; i<=10; i++) {
+    const row = 88 + (i-4);
+    shRemp.getRange(row, 3, 1, 3).setValues([totals[i]]);
+    shRemp.getRange(row, 6, 1, nCols).setValues([mat[i]]);
+  }
+  // 4) fila 22 compuesta → fila 96
+  const row22 = [0,0,0];
+  for (let cat=4; cat<=10; cat++) {
+    row22[0] += totals[cat][0];
+    row22[1] += totals[cat][1];
+    row22[2] += totals[cat][2];
+  }
+  const mat22 = Array(nCols).fill(0);
+  for (let col=0; col<nCols; col++) {
+    for (let cat=4; cat<=10; cat++) mat22[col] += mat[cat][col];
+  }
+  shRemp.getRange(96,3,1,3).setValues([row22]);
+  shRemp.getRange(96,6,1,nCols).setValues([mat22]);
+
+  // 5) categorías individuales restantes (11–61)
+  const filasEspecificas = [
+    {row:28,cat:11},{row:29,cat:12},{row:30,cat:13},{row:31,cat:14},
+    {row:32,cat:15},{row:33,cat:16},
+    {row:48,cat:19},{row:49,cat:20},{row:50,cat:21},{row:51,cat:22},
+    {row:53,cat:23},{row:54,cat:24},{row:55,cat:25},{row:56,cat:26},
+    {row:57,cat:33},{row:60,cat:34},{row:61,cat:35},{row:62,cat:36},
+    {row:63,cat:37},{row:64,cat:38},{row:68,cat:39},{row:69,cat:40},
+    {row:70,cat:41},{row:72,cat:42},{row:73,cat:43},{row:80,cat:48},
+    {row:82,cat:49},{row:83,cat:50},{row:84,cat:51},{row:85,cat:52},
+    {row:59,cat:53}
+  ];
+  filasEspecificas.forEach(({row,cat})=>{
+    shRemp.getRange(row,3,1,3).setValues([totals[cat]]);
+    shRemp.getRange(row,6,1,nCols).setValues([mat[cat]]);
+  });
+
+  // =========================
+  // Parte 4: Procedimientos y filas especiales
+  // =========================
+  // HOJA PROCEDIMIENTOS (cat58,59,61)
+  const shProc = ss.getSheetByName('PROCEDIMIENTOS');
+  if (!shProc) {
+    SpreadsheetApp.getUi().alert('No existe la hoja PROCEDIMIENTOS');
+    return;
+  }
+  const procVals = shProc.getDataRange().getValues();
+  const hdrProc  = procVals.shift();
+  const iTipoC   = hdrProc.indexOf('Tipo de curación compleja');
+  const iDiabP   = hdrProc.indexOf('Paciente Diabético');
+  const iCurS    = hdrProc.indexOf('Curación Simple Ambulatoria');
+  const iCurC    = hdrProc.indexOf('Curación Compleja');
+  const iSexoP   = hdrProc.indexOf('Sexo');
+  const iEdadP   = hdrProc.indexOf('Edad Expresada en Años');
+  const iUlcV    = hdrProc.indexOf('Ulcera venosa');
+  const [c58,c59,c61] = [58,59,60];
+
+  procVals.forEach(r=>{
+    const tipo = String(r[iTipoC]||'').toLowerCase().trim();
+    const db   = String(r[iDiabP]||'').toLowerCase().trim()==='sí';
+    const sim  = String(r[iCurS]||'').toLowerCase().trim();
+    const cc   = String(r[iCurC]||'').toLowerCase().trim();
+    const sx   = String(r[iSexoP]||'').toUpperCase().trim();
+    const ed   = Number(r[iEdadP]);
+    const uv   = String(r[iUlcV]||'').toLowerCase().trim();
+    const gi   = ageRanges.findIndex(g=>ed>=g.min&&ed<=g.max);
+    const bi   = gi>=0?gi*2:null;
+
+    if(tipo==='ulcera de pie diabético'&&db&&sim==='curación simple ambulatoria'){
+      acum(c58,sx); if(bi!==null) sx==='M'?mat[c58][bi]++:mat[c58][bi+1]++;
+    }
+    if(tipo==='ulcera de pie diabético'&&db&&cc==='curación compleja'){
+      acum(c59,sx); if(bi!==null) sx==='M'?mat[c59][bi]++:mat[c59][bi+1]++;
+    }
+    if(uv==='ulcera venosa'&&db&&cc==='curación compleja'){
+      acum(c61,sx); if(bi!==null) sx==='M'?mat[c61][bi]++:mat[c61][bi+1]++;
+    }
+  });
+
+  shRemp.getRange(65,3,1,3).setValues([totals[58]]);
+  shRemp.getRange(65,6,1,nCols).setValues([mat[58]]);
+  shRemp.getRange(66,3,1,3).setValues([totals[59]]);
+  shRemp.getRange(66,6,1,nCols).setValues([mat[59]]);
+  shRemp.getRange(68,3,1,3).setValues([totals[60]]);
+  shRemp.getRange(68,6,1,nCols).setValues([mat[60]]);
+
+  // FILA 23: Totales y matriz etaria de Pauta evaluada
+  const pautaTotals = [0,0,0];
+  const pautaMat    = Array(nCols).fill(0);
+  dataPac.forEach(r=>{
+    const pv = String(r[iPauta]||'').trim().toLowerCase();
+    if(pv!==''&&pv!=='no evaluado'&&pv!=='sin enfermedad renal (s/erc)'){
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      const ed = parseInt(r[iEdad],10);
+      pautaTotals[0]++; if(sx==='M') pautaTotals[1]++; else if(sx==='F') pautaTotals[2]++;
+      const f2 = ageRanges.findIndex(g=>ed>=g.min&&ed<=g.max);
+      if(f2>=0){ if(sx==='M') pautaMat[f2*2]++; else pautaMat[f2*2+1]++; }
+    }
+  });
+  shRemp.getRange(23,3,1,3).setValues([pautaTotals]);
+  shRemp.getRange(23,6,1,nCols).setValues([pautaMat]);
+
+  // — FILA 46: Diabetes + Insulina —
+  const totals46 = [0,0,0];
+  const mat46    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const d   = String(r[iDiab]||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim()==='DIABETES';
+    const ins = String(r[iInsu]||'').toLowerCase().trim()==='insulina';
+    if (d && ins) {
+      // totales C-D-E
+      totals46[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx==='M') totals46[1]++; else if (sx==='F') totals46[2]++;
+      // etario F en adelante
+      const ed = parseInt(r[iEdad],10);
+      const fi = ageRanges.findIndex(g=>ed>=g.min&&ed<=g.max);
+      if (fi>=0) {
+        if (sx==='M') mat46[fi*2]++; else mat46[fi*2+1]++;
+      }
+    }
+  });
+  shRemp.getRange(46,3,1,3).setValues([totals46]);
+  shRemp.getRange(46,6,1,nCols).setValues([mat46]);
+
+
+  // — FILA 51: Podóloga = VIGENTE + Diabetes —
+  const totals51 = [0,0,0];
+  const mat51    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const pod = String(r[iPodologa]||'').toLowerCase().trim()==='vigente';
+    const d   = String(r[iDiab]||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim()==='DIABETES';
+    if (pod && d) {
+      totals51[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx==='M') totals51[1]++; else if (sx==='F') totals51[2]++;
+      const ed = parseInt(r[iEdad],10);
+      const fi = ageRanges.findIndex(g=>ed>=g.min&&ed<=g.max);
+      if (fi>=0) {
+        if (sx==='M') mat51[fi*2]++; else mat51[fi*2+1]++;
+      }
+    }
+  });
+  shRemp.getRange(52,3,1,3).setValues([totals51]);
+  shRemp.getRange(52,6,1,nCols).setValues([mat51]);
+
+
+  // — FILA 53: Diabetes + ECGESTADO = VIGENTE —
+  const totals53 = [0,0,0];
+  const mat53    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const d   = String(r[iDiab]||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim()==='DIABETES';
+    const ecg = String(r[iEcgEstado]||'').toUpperCase().trim()==='VIGENTE';
+    if (d && ecg) {
+      totals53[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx==='M') totals53[1]++; else if (sx==='F') totals53[2]++;
+      const ed = parseInt(r[iEdad],10);
+      const fi = ageRanges.findIndex(g=>ed>=g.min&&ed<=g.max);
+      if (fi>=0) {
+        if (sx==='M') mat53[fi*2]++; else mat53[fi*2+1]++;
+      }
+    }
+  });
+  shRemp.getRange(53,3,1,3).setValues([totals53]);
+  shRemp.getRange(53,6,1,nCols).setValues([mat53]);
+
+
+  // — FILA 68: Diabetes + Paciente Amputado Pie Diabético —
+  const totals68 = [0,0,0];
+  const mat68    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const d   = String(r[iDiab]||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim()==='DIABETES';
+    const amp = String(r[iAmputado]||'').toLowerCase().trim()==='paciente amputado pie diabético';
+    if (d && amp) {
+      totals68[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx==='M') totals68[1]++; else if (sx==='F') totals68[2]++;
+      const ed = parseInt(r[iEdad],10);
+      const fi = ageRanges.findIndex(g=>ed>=g.min&&ed<=g.max);
+      if (fi>=0) {
+        if (sx==='M') mat68[fi*2]++; else mat68[fi*2+1]++;
+      }
+    }
+  });
+  shRemp.getRange(68,3,1,3).setValues([totals68]);
+  shRemp.getRange(68,6,1,nCols).setValues([mat68]);
+
+
+   // — FILA 95: Conteo de "No Evaluado" y celdas vacías en Pauta de ERC, con totales y desglose etario/sexo —
+  const totals95 = [0, 0, 0];
+  const mat95    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const pautaVal = String(r[iPauta]||'').trim().toLowerCase();
+    if (pautaVal === '' || pautaVal === 'no evaluado') {
+      // totales C, D, E
+      totals95[0]++; 
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx === 'M') totals95[1]++;
+      else if (sx === 'F') totals95[2]++;
+      // desglose etario: columnas F en adelante
+      const edad = parseInt(r[iEdad], 10);
+      const fi   = ageRanges.findIndex(g => edad>=g.min && edad<=g.max);
+      if (fi >= 0) {
+        if (sx === 'M') mat95[fi*2]++;
+        else            mat95[fi*2+1]++;
+      }
+    }
+  });
+  // vuelca totales en columnas C-D-E (3,4,5)
+  shRemp.getRange(95, 3, 1, 3).setValues([totals95]);
+  // vuelca desglose etario en columnas F... (6 en adelante)
+  shRemp.getRange(95, 6, 1, nCols).setValues([mat95]);
+
+  // — FILA 96: suma de filas 88–95 en columnas C-D-E y F en adelante —
+  const row96 = [0, 0, 0];
+  const mat96 = Array(nCols).fill(0);
+  // sumar categorías 4–10 (filas 88–94)
+  for (let cat = 4; cat <= 10; cat++) {
+    row96[0] += totals[cat][0];
+    row96[1] += totals[cat][1];
+    row96[2] += totals[cat][2];
+    for (let j = 0; j < nCols; j++) {
+      mat96[j] += mat[cat][j];
+    }
+  }
+  // añadir fila 95 (totals95 y mat95)
+  row96[0] += totals95[0];
+  row96[1] += totals95[1];
+  row96[2] += totals95[2];
+  for (let j = 0; j < nCols; j++) {
+    mat96[j] += mat95[j];
+  }
+  // escribir en fila 96
+  shRemp.getRange(96, 3, 1, 3).setValues([row96]);
+  shRemp.getRange(96, 6, 1, nCols).setValues([mat96]);
+
+    // — FILA 86: Sedentarismo sin registro o celda vacía con totales y desglose etario/sexo —
+  const totals86 = [0, 0, 0];
+  const mat86    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const sed = String(r[iSedentarismo]||'').trim();
+    if (sed === '') {
+      // totales C-D-E
+      totals86[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx === 'M') totals86[1]++;
+      else if (sx === 'F') totals86[2]++;
+      // edad → columna F en adelante
+      const edad = parseInt(r[iEdad], 10);
+      const fi   = ageRanges.findIndex(g => edad >= g.min && edad <= g.max);
+      if (fi >= 0) {
+        if (sx === 'M') mat86[fi*2]++;
+        else            mat86[fi*2+1]++;
+      }
+    }
+  });
+  shRemp.getRange(86, 3, 1, 3).setValues([totals86]);
+  shRemp.getRange(86, 6, 1, nCols).setValues([mat86]);
+
+  // — FILA 87: Tabaquismo = "Tabaquismo" con totales y desglose etario/sexo —
+  const totals87 = [0, 0, 0];
+  const mat87    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const taba = String(r[iTab]||'').toLowerCase().trim() === 'tabaquismo';
+    if (taba) {
+      // totales C-D-E
+      totals87[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx === 'M') totals87[1]++;
+      else if (sx === 'F') totals87[2]++;
+      // edad → columna F en adelante
+      const edad = parseInt(r[iEdad], 10);
+      const fi   = ageRanges.findIndex(g => edad >= g.min && edad <= g.max);
+      if (fi >= 0) {
+        if (sx === 'M') mat87[fi*2]++;
+        else            mat87[fi*2+1]++;
+      }
+    }
+  });
+  shRemp.getRange(87, 3, 1, 3).setValues([totals87]);
+  shRemp.getRange(87, 6, 1, nCols).setValues([mat87]);
+  // ============================================================
+  // PERSONAS CON HIPERTENSIÓN EN PSCV: FILAS 75–79
+  // ============================================================
+
+  const totals75 = [0, 0, 0];
+  const mat75    = Array(nCols).fill(0);
+
+  const totals76 = [0, 0, 0];
+  const mat76    = Array(nCols).fill(0);
+
+  const totals77 = [0, 0, 0];
+  const mat77    = Array(nCols).fill(0);
+
+  const totals78 = [0, 0, 0];
+  const mat78    = Array(nCols).fill(0);
+
+  const totals79 = [0, 0, 0];
+  const mat79    = Array(nCols).fill(0);
+
+  function acumularFilaHipertension(totalesFila, matrizFila, sexo, edad) {
+    totalesFila[0]++;
+
+    if (sexo === 'M') {
+      totalesFila[1]++;
+    } else if (sexo === 'F') {
+      totalesFila[2]++;
+    }
+
+    const fi = ageRanges.findIndex(
+      rango => edad >= rango.min && edad <= rango.max
+    );
+
+    if (fi >= 0) {
+      if (sexo === 'M') {
+        matrizFila[fi * 2]++;
+      } else if (sexo === 'F') {
+        matrizFila[fi * 2 + 1]++;
+      }
+    }
+  }
+
+  dataPac.forEach(r => {
+    // Para todas estas filas el paciente debe tener:
+    // Hipertensión = "Hipertensión".
+    const hip =
+      normalizarTexto(r[iHip]) === 'hipertension';
+
+    if (!hip) {
+      return;
+    }
+
+    const sx = String(r[iSexo] ?? '')
+      .toUpperCase()
+      .trim();
+
+    const edad = parseInt(r[iEdad], 10);
+
+    const fechaRAC = parseFecha(r[iFechaRAC]);
+    const racVigente =
+      fechaRAC &&
+      !isNaN(fechaRAC.getTime()) &&
+      (hoy - fechaRAC) / 864e5 <= 365;
+
+    const fechaControl = parseFecha(r[iFechaCtrl]);
+    const vfgTieneValor =
+      String(r[iVFG] ?? '').trim() !== '';
+
+    const vfgVigente =
+      fechaControl &&
+      !isNaN(fechaControl.getTime()) &&
+      (hoy - fechaControl) / 864e5 <= 365 &&
+      vfgTieneValor;
+
+    const sysRaw = String(r[iSys] ?? '')
+      .trim()
+      .replace(',', '.');
+
+    const diaRaw = String(r[iDia] ?? '')
+      .trim()
+      .replace(',', '.');
+
+    const sysVal = Number(sysRaw);
+    const diaVal = Number(diaRaw);
+
+    // Fila 78:
+    // Hipertensión y presión sistólica >=160
+    // O presión diastólica >=100.
+    const paMayorIgual160_100 =
+      (
+        Number.isFinite(sysVal) &&
+        sysVal >= 160
+      ) ||
+      (
+        Number.isFinite(diaVal) &&
+        diaVal >= 100
+      );
+
+    const pauta = normalizarTexto(r[iPauta]);
+
+    const tieneERC =
+      pauta.includes('etapa g1') ||
+      pauta.includes('etapa g2') ||
+      pauta.includes('etapa g3a') ||
+      pauta.includes('etapa g3b') ||
+      pauta.includes('etapa g4') ||
+      pauta.includes('etapa g5');
+
+    // Fila 75: RAC vigente.
+    if (racVigente) {
+      acumularFilaHipertension(totals75, mat75, sx, edad);
+    }
+
+    // Fila 76: VFG vigente.
+    if (vfgVigente) {
+      acumularFilaHipertension(totals76, mat76, sx, edad);
+    }
+
+    // Fila 77: RAC y VFG vigentes.
+    if (racVigente && vfgVigente) {
+      acumularFilaHipertension(totals77, mat77, sx, edad);
+    }
+
+    // Fila 78: PA igual o mayor a 160/100.
+    if (paMayorIgual160_100) {
+      acumularFilaHipertension(totals78, mat78, sx, edad);
+    }
+
+    // Fila 79: diagnóstico de ERC en etapas G1–G5.
+    if (tieneERC) {
+      acumularFilaHipertension(totals79, mat79, sx, edad);
+    }
+  });
+
+  shRemp.getRange(75, 3, 1, 3).setValues([totals75]);
+  shRemp.getRange(75, 6, 1, nCols).setValues([mat75]);
+
+  shRemp.getRange(76, 3, 1, 3).setValues([totals76]);
+  shRemp.getRange(76, 6, 1, nCols).setValues([mat76]);
+
+  shRemp.getRange(77, 3, 1, 3).setValues([totals77]);
+  shRemp.getRange(77, 6, 1, nCols).setValues([mat77]);
+
+  shRemp.getRange(78, 3, 1, 3).setValues([totals78]);
+  shRemp.getRange(78, 6, 1, nCols).setValues([mat78]);
+
+  shRemp.getRange(79, 3, 1, 3).setValues([totals79]);
+  shRemp.getRange(79, 6, 1, nCols).setValues([mat79]);
+
+
+    // — FILA 71: Conteo de Diabetes + ACV isquémico o hemorragico —
+  const totals71 = [0, 0, 0];
+  const mat71    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const diab = String(r[iDiab]||'')
+                   .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+                   .toUpperCase().trim() === 'DIABETES';
+    const acvIsq = String(r[iACVIsq]||'').toLowerCase().trim() === 'accidente cerebro vascular isquémico';
+    const acvHem = String(r[iACVHem]||'').toLowerCase().trim() === 'accidente cerebro vascular hemorragico';
+    if (diab && (acvIsq || acvHem)) {
+      // columnas C-D-E
+      totals71[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx === 'M') totals71[1]++;
+      else if (sx === 'F') totals71[2]++;
+      // columnas F en adelante: desglose etario por sexo
+      const edad = parseInt(r[iEdad], 10);
+      const fi   = ageRanges.findIndex(g => edad >= g.min && edad <= g.max);
+      if (fi >= 0) {
+        if (sx === 'M') mat71[fi * 2]++;
+        else            mat71[fi * 2 + 1]++;
+      }
+    }
+  });
+  // vuelca totales en columnas C-D-E (3,4,5)
+  shRemp.getRange(71, 3, 1, 3).setValues([totals71]);
+  // vuelca desglose etario en columnas F... (6 en adelante)
+  shRemp.getRange(71, 6, 1, nCols).setValues([mat71]);
+
+  // — FILA 58: Diabetes + ERC en etapas G1–G5 + IECA o ARA II —
+  const totals58 = [0, 0, 0];
+  const mat58    = Array(nCols).fill(0);
+
+  dataPac.forEach(r => {
+    const pauta = normalizarTexto(r[iPauta]);
+
+    const tieneERC =
+      pauta.includes('etapa g1') ||
+      pauta.includes('etapa g2') ||
+      pauta.includes('etapa g3a') ||
+      pauta.includes('etapa g3b') ||
+      pauta.includes('etapa g4') ||
+      pauta.includes('etapa g5');
+
+    const enal =
+      normalizarTexto(r[iEnalaprilLosartan]) ===
+      'enalapril, losartan';
+
+    const diab =
+      normalizarTexto(r[iDiab]) === 'diabetes';
+
+    if (diab && tieneERC && enal) {
+      totals58[0]++;
+
+      const sx = String(r[iSexo] ?? '').toUpperCase().trim();
+      if (sx === 'M') totals58[1]++;
+      else if (sx === 'F') totals58[2]++;
+
+      const edad = parseInt(r[iEdad], 10);
+      const fi = ageRanges.findIndex(
+        rango => edad >= rango.min && edad <= rango.max
+      );
+
+      if (fi >= 0) {
+        if (sx === 'M') mat58[fi * 2]++;
+        else if (sx === 'F') mat58[fi * 2 + 1]++;
+      }
+    }
+  });
+
+  shRemp.getRange(58, 3, 1, 3).setValues([totals58]);
+  shRemp.getRange(58, 6, 1, nCols).setValues([mat58]);
+
+  // — FILA 34: Ácido Acetilsalicílico y sin antecedentes cardiovasculares —
+  //
+  // Se contabiliza una sola vez a cada persona según la columna "Paciente"
+  // cuando cumple simultáneamente:
+  // 1. Ácido Acetilsalicílico = "Ácido Acetilsalicílico".
+  // 2. Al menos una de estas columnas está vacía:
+  //    - Antecedentes de Infarto (IAM).
+  //    - Accidente Cerebro Vascular Isquémico.
+  //    - Accidente Cerebro Vascular Hemorragico.
+  // 3. Además, debe cumplir al menos una de estas condiciones:
+  //    - Nefropatía = "Nefropatía".
+  //    - Enfermedad Arterial Periférica (pulsos) =
+  //      "Enfermedad Arterial Periférica (pulsos)".
+  const totals34 = [0, 0, 0];
+  const mat34    = Array(nCols).fill(0);
+
+  dataPac.forEach(r => {
+    const idUsuario = normalizarIdentificador(r[iIdUsuario]);
+
+    const acid =
+      normalizarTexto(r[iAcidoAcetilsalicilico]) ===
+      'acido acetilsalicilico';
+
+    // "Sin registro" significa que la celda debe estar realmente vacía
+    // o contener únicamente espacios.
+    const iamEmpty =
+      String(r[iIAM] ?? '').trim() === '';
+
+    const isqEmpty =
+      String(r[iACVIsq] ?? '').trim() === '';
+
+    const hemEmpty =
+      String(r[iACVHem] ?? '').trim() === '';
+
+    // Debe presentar al menos una de estas condiciones:
+    // Nefropatía O Enfermedad Arterial Periférica.
+    const tieneNefropatia =
+      normalizarTexto(r[iNefropatia]) === 'nefropatia';
+
+    const tieneEAP =
+      normalizarTexto(r[iEAP]) ===
+      'enfermedad arterial periferica (pulsos)';
+
+    if (
+      acid &&
+      (iamEmpty || isqEmpty || hemEmpty) &&
+      (tieneNefropatia || tieneEAP) &&
+      idUsuario !== '' &&
+      !usuariosContadosFila34.has(idUsuario)
+    ) {
+      usuariosContadosFila34.add(idUsuario);
+
+      const sx = String(r[iSexo] ?? '')
+        .toUpperCase()
+        .trim();
+
+      const edad = parseInt(r[iEdad], 10);
+
+      // Totales: C = total, D = hombres, E = mujeres.
+      totals34[0]++;
+
+      if (sx === 'M') {
+        totals34[1]++;
+      } else if (sx === 'F') {
+        totals34[2]++;
+      }
+
+      // Desglose por edad y sexo desde la columna F.
+      const fi = ageRanges.findIndex(
+        rango => edad >= rango.min && edad <= rango.max
+      );
+
+      if (fi >= 0) {
+        if (sx === 'M') {
+          mat34[fi * 2]++;
+        } else if (sx === 'F') {
+          mat34[fi * 2 + 1]++;
+        }
+      }
+    }
+  });
+
+  shRemp
+    .getRange(34, 3, 1, 3)
+    .setValues([totals34]);
+
+  shRemp
+    .getRange(34, 6, 1, nCols)
+    .setValues([mat34]);
+
+
+  // — FILA 35: Estatina y sin antecedentes cardiovasculares —
+  //
+  // Se contabiliza una sola vez a cada persona según la columna "Paciente"
+  // cuando cumple simultáneamente:
+  // 1. Estatina = "Estatina".
+  // 2. Antecedentes de Infarto (IAM) está vacío.
+  // 3. Accidente Cerebro Vascular Isquémico está vacío.
+  // 4. Accidente Cerebro Vascular Hemorragico está vacío.
+  // 5. Debe cumplir al menos una de estas condiciones:
+  //    - Nefropatía = "Nefropatía".
+  //    - Enfermedad Arterial Periférica (pulsos) =
+  //      "Enfermedad Arterial Periférica (pulsos)".
+  // 6. Paciente tiene un valor.
+  const totals35 = [0, 0, 0];
+  const mat35    = Array(nCols).fill(0);
+
+  dataPac.forEach(r => {
+    const idUsuario = normalizarIdentificador(r[iIdUsuario]);
+
+    const tieneEstatina =
+      normalizarTexto(r[iEstat]) === 'estatina';
+
+    // "Sin registro" significa que la celda debe estar realmente vacía
+    // o contener únicamente espacios.
+    const iamEmpty =
+      String(r[iIAM] ?? '').trim() === '';
+
+    const isqEmpty =
+      String(r[iACVIsq] ?? '').trim() === '';
+
+    const hemEmpty =
+      String(r[iACVHem] ?? '').trim() === '';
+
+    // Debe presentar al menos una de estas condiciones:
+    // Nefropatía O Enfermedad Arterial Periférica.
+    const tieneNefropatia =
+      normalizarTexto(r[iNefropatia]) === 'nefropatia';
+
+    const tieneEAP =
+      normalizarTexto(r[iEAP]) ===
+      'enfermedad arterial periferica (pulsos)';
+
+    if (
+      tieneEstatina &&
+      iamEmpty &&
+      isqEmpty &&
+      hemEmpty &&
+      (tieneNefropatia || tieneEAP) &&
+      idUsuario !== '' &&
+      !usuariosContadosFila35.has(idUsuario)
+    ) {
+      usuariosContadosFila35.add(idUsuario);
+
+      const sx = String(r[iSexo] ?? '')
+        .toUpperCase()
+        .trim();
+
+      const edad = parseInt(r[iEdad], 10);
+
+      // Totales: C = total, D = hombres, E = mujeres.
+      totals35[0]++;
+
+      if (sx === 'M') {
+        totals35[1]++;
+      } else if (sx === 'F') {
+        totals35[2]++;
+      }
+
+      // Desglose por edad y sexo desde la columna F.
+      const fi = ageRanges.findIndex(
+        rango => edad >= rango.min && edad <= rango.max
+      );
+
+      if (fi >= 0) {
+        if (sx === 'M') {
+          mat35[fi * 2]++;
+        } else if (sx === 'F') {
+          mat35[fi * 2 + 1]++;
+        }
+      }
+    }
+  });
+
+  shRemp
+    .getRange(35, 3, 1, 3)
+    .setValues([totals35]);
+
+  shRemp
+    .getRange(35, 6, 1, nCols)
+    .setValues([mat35]);
+
+    // — FILA 36: Tabaquismo = "tabaquismo" 
+  //   y Antecedentes de Infarto (IAM), ACV Isquémico y ACV Hemorrágico vacíos —
+  const totals36 = [0, 0, 0];
+  const mat36    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const taba     = String(r[iTab]||'').toLowerCase().trim() === 'tabaquismo';
+    const iamEmpty = String(r[iIAM]||'').trim() === '';
+    const isqEmpty = String(r[iACVIsq]||'').trim() === '';
+    const hemEmpty = String(r[iACVHem]||'').trim() === '';
+    if (taba && iamEmpty && isqEmpty && hemEmpty) {
+      // columnas C–E
+      totals36[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx === 'M') totals36[1]++;
+      else if (sx === 'F') totals36[2]++;
+      // desglose etario F en adelante
+      const ed = parseInt(r[iEdad], 10);
+      const fi = ageRanges.findIndex(g => ed >= g.min && ed <= g.max);
+      if (fi >= 0) {
+        if (sx === 'M') mat36[fi*2]++;
+        else            mat36[fi*2 + 1]++;
+      }
+    }
+  });
+  // vuelca totales en columnas C–E
+  shRemp.getRange(36, 3, 1, 3).setValues([totals36]);
+  // vuelca desglose etario en columnas F…
+  shRemp.getRange(36, 6, 1, nCols).setValues([mat36]);
+
+
+  // — FILA 37: Ácido Acetilsalicílico + IAM y sin ACV Isquémico ni Hemorrágico —
+  const totals37 = [0, 0, 0];
+  const mat37    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const acid     = String(r[iAcidoAcetilsalicilico]||'').toLowerCase().trim() === 'ácido acetilsalicílico';
+    const iamMatch = String(r[iIAM]||'').toLowerCase().trim() === 'antecedentes de infarto (iam)';
+    const isqEmpty = String(r[iACVIsq]||'').trim() === '';
+    const hemEmpty = String(r[iACVHem]||'').trim() === '';
+    if (acid && iamMatch && isqEmpty && hemEmpty) {
+      totals37[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx === 'M') totals37[1]++; else if (sx === 'F') totals37[2]++;
+      const ed = parseInt(r[iEdad], 10);
+      const fi = ageRanges.findIndex(g => ed >= g.min && ed <= g.max);
+      if (fi >= 0) {
+        if (sx === 'M') mat37[fi*2]++; else mat37[fi*2+1]++;
+      }
+    }
+  });
+  shRemp.getRange(37, 3, 1, 3).setValues([totals37]);
+  shRemp.getRange(37, 6, 1, nCols).setValues([mat37]);
+
+
+  // — FILA 38: Estatina + IAM y sin ACV Isquémico ni Hemorrágico —
+  const totals38 = [0, 0, 0];
+  const mat38    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const estat    = String(r[iEstat]||'').toLowerCase().trim() === 'estatina';
+    const iamMatch = String(r[iIAM]||'').toLowerCase().trim() === 'antecedentes de infarto (iam)';
+    const isqEmpty = String(r[iACVIsq]||'').trim() === '';
+    const hemEmpty = String(r[iACVHem]||'').trim() === '';
+    if (estat && iamMatch && isqEmpty && hemEmpty) {
+      totals38[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx === 'M') totals38[1]++; else if (sx === 'F') totals38[2]++;
+      const ed = parseInt(r[iEdad], 10);
+      const fi = ageRanges.findIndex(g => ed >= g.min && ed <= g.max);
+      if (fi >= 0) {
+        if (sx === 'M') mat38[fi*2]++; else mat38[fi*2+1]++;
+      }
+    }
+  });
+  shRemp.getRange(38, 3, 1, 3).setValues([totals38]);
+  shRemp.getRange(38, 6, 1, nCols).setValues([mat38]);
+
+
+  // — FILA 39: Tabaquismo + IAM y sin ACV Isquémico ni Hemorrágico —
+  const totals39 = [0, 0, 0];
+  const mat39    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const taba     = String(r[iTab]||'').toLowerCase().trim() === 'tabaquismo';
+    const iamMatch = String(r[iIAM]||'').toLowerCase().trim() === 'antecedentes de infarto (iam)';
+    const isqEmpty = String(r[iACVIsq]||'').trim() === '';
+    const hemEmpty = String(r[iACVHem]||'').trim() === '';
+    if (taba && iamMatch && isqEmpty && hemEmpty) {
+      totals39[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx === 'M') totals39[1]++; else if (sx === 'F') totals39[2]++;
+      const ed = parseInt(r[iEdad], 10);
+      const fi = ageRanges.findIndex(g => ed >= g.min && ed <= g.max);
+      if (fi >= 0) {
+        if (sx === 'M') mat39[fi*2]++; else mat39[fi*2+1]++;
+      }
+    }
+  });
+  shRemp.getRange(39, 3, 1, 3).setValues([totals39]);
+  shRemp.getRange(39, 6, 1, nCols).setValues([mat39]);
+
+
+
+  // — FILA 40: Ácido Acetilsalicílico + ACV isquémico O hemorrágico, IAM vacío —
+  const totals40 = [0, 0, 0];
+  const mat40    = Array(nCols).fill(0);
+
+  dataPac.forEach(r => {
+    const acid =
+      normalizarTexto(r[iAcidoAcetilsalicilico]) ===
+      'acido acetilsalicilico';
+
+    const iamEmpty =
+      String(r[iIAM] ?? '').trim() === '';
+
+    const acvIsq =
+      normalizarTexto(r[iACVIsq]) ===
+      'accidente cerebro vascular isquemico';
+
+    const acvHem =
+      normalizarTexto(r[iACVHem]) ===
+      'accidente cerebro vascular hemorragico';
+
+    if (acid && iamEmpty && (acvIsq || acvHem)) {
+      totals40[0]++;
+
+      const sx = String(r[iSexo] ?? '').toUpperCase().trim();
+      if (sx === 'M') totals40[1]++;
+      else if (sx === 'F') totals40[2]++;
+
+      const edad = parseInt(r[iEdad], 10);
+      const fi = ageRanges.findIndex(
+        rango => edad >= rango.min && edad <= rango.max
+      );
+
+      if (fi >= 0) {
+        if (sx === 'M') mat40[fi * 2]++;
+        else if (sx === 'F') mat40[fi * 2 + 1]++;
+      }
+    }
+  });
+
+  shRemp.getRange(40, 3, 1, 3).setValues([totals40]);
+  shRemp.getRange(40, 6, 1, nCols).setValues([mat40]);
+
+
+  // — FILA 41: Estatina + ACV isquémico O hemorrágico, IAM vacío —
+  const totals41 = [0, 0, 0];
+  const mat41    = Array(nCols).fill(0);
+
+  dataPac.forEach(r => {
+    const estat =
+      normalizarTexto(r[iEstat]) === 'estatina';
+
+    const iamEmpty =
+      String(r[iIAM] ?? '').trim() === '';
+
+    const acvIsq =
+      normalizarTexto(r[iACVIsq]) ===
+      'accidente cerebro vascular isquemico';
+
+    const acvHem =
+      normalizarTexto(r[iACVHem]) ===
+      'accidente cerebro vascular hemorragico';
+
+    if (estat && iamEmpty && (acvIsq || acvHem)) {
+      totals41[0]++;
+
+      const sx = String(r[iSexo] ?? '').toUpperCase().trim();
+      if (sx === 'M') totals41[1]++;
+      else if (sx === 'F') totals41[2]++;
+
+      const edad = parseInt(r[iEdad], 10);
+      const fi = ageRanges.findIndex(
+        rango => edad >= rango.min && edad <= rango.max
+      );
+
+      if (fi >= 0) {
+        if (sx === 'M') mat41[fi * 2]++;
+        else if (sx === 'F') mat41[fi * 2 + 1]++;
+      }
+    }
+  });
+
+  shRemp.getRange(41, 3, 1, 3).setValues([totals41]);
+  shRemp.getRange(41, 6, 1, nCols).setValues([mat41]);
+
+
+  // — FILA 42: Tabaquismo + ACV isquémico O hemorrágico, IAM vacío —
+  const totals42 = [0, 0, 0];
+  const mat42    = Array(nCols).fill(0);
+
+  dataPac.forEach(r => {
+    const taba =
+      normalizarTexto(r[iTab]) === 'tabaquismo';
+
+    const iamEmpty =
+      String(r[iIAM] ?? '').trim() === '';
+
+    const acvIsq =
+      normalizarTexto(r[iACVIsq]) ===
+      'accidente cerebro vascular isquemico';
+
+    const acvHem =
+      normalizarTexto(r[iACVHem]) ===
+      'accidente cerebro vascular hemorragico';
+
+    if (taba && iamEmpty && (acvIsq || acvHem)) {
+      totals42[0]++;
+
+      const sx = String(r[iSexo] ?? '').toUpperCase().trim();
+      if (sx === 'M') totals42[1]++;
+      else if (sx === 'F') totals42[2]++;
+
+      const edad = parseInt(r[iEdad], 10);
+      const fi = ageRanges.findIndex(
+        rango => edad >= rango.min && edad <= rango.max
+      );
+
+      if (fi >= 0) {
+        if (sx === 'M') mat42[fi * 2]++;
+        else if (sx === 'F') mat42[fi * 2 + 1]++;
+      }
+    }
+  });
+
+  shRemp.getRange(42, 3, 1, 3).setValues([totals42]);
+  shRemp.getRange(42, 6, 1, nCols).setValues([mat42]);
+
+
+   // — FILA 22: Enfermedad Arterial Periférica (pulsos) o Insuficiencia Cardíaca —
+  const totalsEAPIC = [0, 0, 0];
+  const matEAPIC    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const eap = String(r[iEAP]||'').toLowerCase().trim() === 'enfermedad arterial periférica (pulsos)';
+    const ic  = String(r[iIC] ||'').toLowerCase().trim() === 'insuficiencia cardíaca';
+    if (eap || ic) {
+      // columnas C–E
+      totalsEAPIC[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx === 'M') totalsEAPIC[1]++;
+      else if (sx === 'F') totalsEAPIC[2]++;
+      // columnas F en adelante: desglose etario
+      const ed = parseInt(r[iEdad], 10);
+      const fi = ageRanges.findIndex(g => ed >= g.min && ed <= g.max);
+      if (fi >= 0) {
+        if (sx === 'M') matEAPIC[fi*2]++;
+        else            matEAPIC[fi*2 + 1]++;
+      }
+    }
+  });
+  // vuelca resultados en fila 22
+  shRemp.getRange(22, 3, 1, 3).setValues([totalsEAPIC]);
+  shRemp.getRange(22, 6, 1, nCols).setValues([matEAPIC]);
+
+
+  // — FILA 19: Edad ≥ 55 y Tabaquismo = "tabaquismo" —
+  const totals19 = [0, 0, 0];
+  const mat19    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const edad = parseInt(r[iEdad], 10);
+    const sexo = String(r[iSexo]||'').toUpperCase().trim();
+    const taba = String(r[iTab]||'').toLowerCase().trim() === 'tabaquismo';
+    if (edad >= 55 && taba) {
+      // totales C-D-E
+      totals19[0]++;
+      if (sexo === 'M') totals19[1]++;
+      else if (sexo === 'F') totals19[2]++;
+      // desglose etario F en adelante
+      const fi = ageRanges.findIndex(g => edad >= g.min && edad <= g.max);
+      if (fi >= 0) {
+        if (sexo === 'M') mat19[fi*2]++;
+        else             mat19[fi*2 + 1]++;
+      }
+    }
+  });
+  // vuelca totales en columnas C-D-E (3,4,5)
+  shRemp.getRange(19, 3, 1, 3).setValues([totals19]);
+  // vuelca desglose etario en columnas F... (6 en adelante)
+  shRemp.getRange(19, 6, 1, nCols).setValues([mat19]);
+
+
+  // — FILA 28: Hipertensión + PA sistólica < 140 + PA diastólica < 90 + Edad < 80 —
+  const totals28 = [0, 0, 0];
+  const mat28    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    const hip     = String(r[iHip]||'').toLowerCase().trim() === 'hipertensión';
+    const sysVal  = parseFloat(r[iSys]);
+    const diaVal  = parseFloat(r[iDia]);
+    const edadVal = parseInt(r[iEdad], 10);
+    if (
+      hip &&
+      !isNaN(sysVal) && sysVal < 140 &&
+      !isNaN(diaVal) && diaVal < 90 &&
+      edadVal < 80
+    ) {
+      // columnas C–E
+      totals28[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx === 'M') totals28[1]++;
+      else if (sx === 'F') totals28[2]++;
+      // columnas F en adelante: desglose etario
+      const fi = ageRanges.findIndex(g => edadVal >= g.min && edadVal <= g.max);
+      if (fi >= 0) {
+        if (sx === 'M') mat28[fi * 2]++;
+        else            mat28[fi * 2 + 1]++;
+      }
+    }
+  });
+  // vuelca totales en fila 28, columnas C–E
+  shRemp.getRange(28, 3, 1, 3).setValues([totals28]);
+  // vuelca desglose etario en fila 28, columnas F en adelante
+  shRemp.getRange(28, 6, 1, nCols).setValues([mat28]);
+
+  // — FILA 30: Diabetes + Hba1c < 7 + Edad < 80 —
+  const totals30 = [0, 0, 0];
+  const mat30    = Array(nCols).fill(0);
+  dataPac.forEach(r => {
+    // Diabetes?
+    const diab = String(r[iDiab]||'')
+                   .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+                   .toUpperCase().trim() === 'DIABETES';
+    // Hba1c < 7?
+    let hba = r[iHba];
+    if (typeof hba === 'string') hba = parseFloat(hba.replace(',', '.'));
+    else                        hba = parseFloat(hba);
+    // Edad < 80?
+    const edad = parseInt(r[iEdad], 10);
+
+    if (diab && !isNaN(hba) && hba < 7 && edad < 80) {
+      // columnas C–E
+      totals30[0]++;
+      const sx = String(r[iSexo]||'').toUpperCase().trim();
+      if (sx === 'M') totals30[1]++; else if (sx === 'F') totals30[2]++;
+
+      // columna F en adelante: desglose etario por sexo
+      const fi = ageRanges.findIndex(g => edad >= g.min && edad <= g.max);
+      if (fi >= 0) {
+        if (sx === 'M') mat30[fi * 2]++;
+        else            mat30[fi * 2 + 1]++;
+      }
+    }
+  });
+  // vuelca totales en fila 30, columnas C–E
+  shRemp.getRange(30, 3, 1, 3).setValues([totals30]);
+  // vuelca desglose etario en fila 30, columnas F…
+  shRemp.getRange(30, 6, 1, nCols).setValues([mat30]);
+  Logger.log(
+    'Fila 33: ' +
+    usuariosContadosFila33.size +
+    ' personas únicas con RCV Alto y LDL menor a 70 mg/dL.'
+  );
+
+  Logger.log(
+    'Fila 34: ' +
+    usuariosContadosFila34.size +
+    ' personas únicas con Ácido Acetilsalicílico, al menos un antecedente IAM/ACV vacío y Nefropatía o EAP.'
+  );
+
+  Logger.log(
+    'Fila 35: ' +
+    usuariosContadosFila35.size +
+    ' personas únicas con Estatina, sin registros de IAM o ACV y Nefropatía o EAP.'
+  );
+
+  Logger.log(
+    'Fila 78: ' +
+    totals78[0] +
+    ' personas con Hipertensión y PA sistólica >=160 o diastólica >=100.'
+  );
+
+  return (
+    '✅ REMP actualizado correctamente. ' +
+    'Fila 33: ' +
+    usuariosContadosFila33.size +
+    ' personas únicas. ' +
+    'Fila 34: ' +
+    usuariosContadosFila34.size +
+    ' personas únicas. ' +
+    'Fila 35: ' +
+    usuariosContadosFila35.size +
+    ' personas únicas. ' +
+    'Fila 78: ' +
+    totals78[0] +
+    ' personas hipertensas con PA >=160/100.'
+  );
+}

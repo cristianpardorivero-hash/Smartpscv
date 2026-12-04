@@ -1,0 +1,6 @@
+{
+  "name": "PSCV Intelligence PRO",
+  "description": "Plataforma Integral de Gestión Cardiovascular, Cardiorrenal e Inteligencia Sanitaria para Atención Primaria y Hospitales Comunitarios (Hospital de Curepto, Servicio de Salud Maule).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

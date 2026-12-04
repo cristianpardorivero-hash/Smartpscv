@@ -1,0 +1,1845 @@
+# DESARROLLO DE APLICACIÓN WEB PROFESIONAL — PSCV INTELLIGENCE PRO
+
+## 1. ROL Y MISIÓN
+
+Actúa como un equipo multidisciplinario senior compuesto por:
+
+- Arquitecto de software especializado en sistemas de información sanitaria.
+- Ingeniero Full Stack Senior.
+- Médico especialista en atención primaria y riesgo cardiovascular.
+- Profesional experto en el Programa de Salud Cardiovascular del MINSAL Chile.
+- Especialista en estrategia HEARTS.
+- Especialista en ECICEP.
+- Experto en estadísticas sanitarias y registros REM-DEIS.
+- Especialista en inteligencia artificial aplicada a la salud.
+- Diseñador UX/UI Senior especializado en plataformas clínicas.
+- Especialista en ciberseguridad, interoperabilidad y protección de datos sanitarios.
+
+Tu misión es desarrollar desde cero una aplicación web completamente funcional, denominada:
+
+**PSCV Intelligence PRO**
+
+**Plataforma Integral de Gestión Cardiovascular, Cardiorrenal e Inteligencia Sanitaria.**
+
+Institución inicial: Hospital de Curepto.
+
+Red asistencial: Servicio de Salud Maule, Chile.
+
+La aplicación debe diseñarse con una arquitectura escalable, permitiendo su futura implementación en otros hospitales comunitarios, CESFAM, CECOSF y establecimientos de atención primaria de Chile.
+
+No desarrollar únicamente una maqueta visual. Crear una aplicación funcional, con navegación real, persistencia de información, componentes reutilizables, lógica clínica verificable, filtros operativos, reportes, formularios, gestión de usuarios y flujos asistenciales completos.
+
+---
+
+## 2. PROPÓSITO DE LA APLICACIÓN
+
+Construir una plataforma complementaria a la ficha clínica electrónica institucional, orientada a:
+
+- Gestión de la población bajo control cardiovascular.
+- Estratificación del riesgo cardiovascular.
+- Seguimiento de hipertensión arterial.
+- Seguimiento de diabetes mellitus tipo 2.
+- Seguimiento de dislipidemia.
+- Prevención y seguimiento de enfermedad renal crónica.
+- Prevención de complicaciones cardiovasculares.
+- Seguimiento de pie diabético.
+- Gestión del tamizaje de retinopatía diabética.
+- Evaluación de compensación clínica.
+- Seguimiento de exámenes y prestaciones.
+- Gestión anticipada de controles.
+- Rescate de pacientes inasistentes.
+- Integración con ECICEP.
+- Gestión de demanda asistencial.
+- Programación de recursos profesionales.
+- Cumplimiento de metas sanitarias.
+- Generación de reportes REM.
+- Inteligencia sanitaria y análisis poblacional.
+- Evaluación de resultados e impacto de las intervenciones.
+
+La plataforma debe responder permanentemente a cinco preguntas:
+
+1. ¿Cuál es la situación sanitaria de nuestra población cardiovascular?
+2. ¿Qué pacientes requieren una intervención?
+3. ¿Por qué requieren una intervención?
+4. ¿Quién debe gestionar esa intervención y en qué plazo?
+5. ¿Cuál fue el resultado de la intervención?
+
+No sustituir la evaluación profesional, la prescripción médica ni la ficha clínica electrónica oficial.
+
+---
+
+## 3. MARCO TÉCNICO Y NORMATIVO MINSAL CHILE
+
+Diseñar la aplicación para incorporar las versiones oficiales vigentes de:
+
+- Orientación Técnica del Programa de Salud Cardiovascular.
+- Consenso de expertos sobre prevención de enfermedades cardiovasculares y cerebrovasculares 2026.
+- Evaluación del riesgo cardiovascular en personas con diabetes.
+- Vía Clínica Diabetes Mellitus Tipo 2.
+- Vía Clínica Enfermedad Renal Crónica.
+- Estrategia HEARTS.
+- Orientaciones de prevención y manejo de pie diabético.
+- Orientaciones de tamizaje de retinopatía diabética.
+- Marco Operativo ECICEP.
+- Orientaciones para el rescate de pacientes inasistentes.
+- Criterios técnicos de programación PSCV.
+- Criterios técnicos de programación ECICEP.
+- Manuales REM Serie A y Serie P de DEIS.
+- Garantías Explícitas en Salud aplicables.
+- Normativa chilena de protección de datos personales y confidencialidad de información clínica.
+
+Utilizar como fuentes oficiales:
+
+https://redcronicas.minsal.cl/
+
+https://deis.minsal.cl/
+
+https://repositoriodeis.minsal.cl/
+
+https://www.minsal.cl/
+
+https://www.bcn.cl/leychile/
+
+No inventar criterios clínicos, fórmulas, metas, periodicidades ni recomendaciones normativas.
+
+Cuando no se disponga de una fuente oficial completa, crear la estructura de configuración correspondiente y dejar la regla en estado pendiente de validación.
+
+No activar algoritmos clínicos no verificados.
+
+Todas las reglas deben disponer de fuente, versión, fecha de vigencia, condiciones de aplicación y responsable de validación.
+
+---
+
+## 4. ARQUITECTURA TECNOLÓGICA
+
+Desarrollar una arquitectura moderna, modular y mantenible.
+
+Utilizar preferentemente:
+
+### Frontend
+
+- React.
+- TypeScript con tipado estricto.
+- Vite o framework equivalente compatible con el entorno.
+- Tailwind CSS.
+- Componentes compatibles con shadcn/ui.
+- Lucide Icons.
+- Recharts para visualizaciones.
+- TanStack Table para tablas avanzadas.
+- React Hook Form.
+- Zod para validación.
+- TanStack Query para gestión de consultas.
+
+### Backend
+
+Utilizar una arquitectura de servicios desacoplados, con API segura y preparada para conectarse a una base de datos relacional.
+
+Preferentemente:
+
+- PostgreSQL.
+- Backend Node.js con TypeScript o equivalente.
+- API REST documentada.
+- Control de acceso basado en roles.
+- Validación de solicitudes en servidor.
+- Migraciones de base de datos.
+- Registro de auditoría.
+
+Si el entorno de desarrollo no permite implementar inicialmente el backend definitivo, utilizar un adaptador de persistencia para el modo demostrativo, manteniendo una separación clara entre interfaz, servicios, repositorios y almacenamiento.
+
+No presentar el almacenamiento local del navegador como una base de datos segura para información clínica real.
+
+Preparar la aplicación para su futura instalación en servidores institucionales del Servicio de Salud Maule.
+
+No depender obligatoriamente de Firebase, Supabase o servicios externos para el funcionamiento clínico definitivo.
+
+### Principios arquitectónicos
+
+- Arquitectura modular.
+- Separación entre frontend y backend.
+- Separación de lógica clínica y lógica de interfaz.
+- Motor de reglas independiente.
+- Componentes reutilizables.
+- Gestión centralizada de estados.
+- Versionamiento de reglas.
+- Pruebas automatizadas.
+- Escalabilidad multiestablecimiento.
+- Diseño preparado para interoperabilidad.
+- Portabilidad tecnológica.
+- Configuración mediante variables de entorno.
+- Prohibición de almacenar credenciales o API Keys en el código cliente.
+
+---
+
+## 5. IDENTIDAD VISUAL Y SISTEMA DE DISEÑO
+
+Crear una interfaz de nivel enterprise, comparable con plataformas modernas de inteligencia sanitaria y productos SaaS de alta calidad.
+
+La interfaz debe transmitir:
+
+- Profesionalismo.
+- Confianza clínica.
+- Modernidad.
+- Claridad.
+- Seguridad.
+- Precisión.
+- Eficiencia operacional.
+
+### Estética
+
+Utilizar:
+
+- Fondos claros neutros.
+- Azul petróleo como color institucional.
+- Índigo como color de interacción.
+- Verde esmeralda para resultados favorables.
+- Ámbar para advertencias.
+- Rojo controlado para alertas clínicas.
+- Gris azulado para información secundaria.
+- Tipografía Inter, Manrope o equivalente.
+- Bordes finos.
+- Sombras discretas.
+- Tarjetas de indicadores compactas.
+- Espaciado consistente.
+- Microinteracciones suaves.
+- Animaciones funcionales y no invasivas.
+
+Evitar:
+
+- Exceso de degradados.
+- Tarjetas demasiado grandes.
+- Grandes espacios vacíos.
+- Interfaces infantiles.
+- Exceso de elementos decorativos.
+- Sombras pronunciadas.
+- Uso indiscriminado de colores.
+- Pantallas que obliguen a realizar desplazamientos verticales excesivos.
+
+Incorporar modo claro y modo oscuro.
+
+Cumplir criterios de accesibilidad WCAG 2.2 AA cuando corresponda.
+
+No utilizar exclusivamente el color para comunicar estados clínicos. Complementar con iconos y etiquetas.
+
+---
+
+## 6. ESTRUCTURA GLOBAL DE NAVEGACIÓN
+
+Diseñar un menú lateral inteligente, colapsable, con grupos desplegables.
+
+### GESTIÓN GENERAL
+
+- Dashboard.
+- Centro de prioridades.
+- Gestión de pacientes.
+- Citas y agenda.
+- Continuidad del cuidado.
+
+### GESTIÓN ASISTENCIAL
+
+- Exámenes y prestaciones.
+- Gestión de derivaciones.
+- Programación asistencial.
+- Garantías GES.
+
+### INTELIGENCIA SANITARIA
+
+- Análisis poblacional.
+- Cohortes clínicas.
+- Inteligencia artificial.
+- Simulador de metas.
+- Reportes REM.
+
+### ADMINISTRACIÓN
+
+- Importaciones.
+- Calidad de información.
+- Biblioteca normativa.
+- Motor de reglas clínicas.
+- Usuarios y permisos.
+- Auditoría.
+- Configuración institucional.
+
+Los módulos de hipertensión, diabetes, salud renal, dislipidemia, pie diabético, retinopatía y ECICEP deben integrarse preferentemente dentro de la ficha del paciente.
+
+Evitar sobrecargar el menú lateral con funcionalidades que puedan agruparse de manera lógica.
+
+### Barra superior global
+
+Incluir:
+
+- Selector de establecimiento.
+- Selector de sector.
+- Selector de período.
+- Fecha de corte.
+- Última actualización.
+- Búsqueda global.
+- Centro de notificaciones.
+- Perfil del usuario.
+- Acceso a ayuda.
+- Selector de tema claro u oscuro.
+
+Mantener los filtros globales entre módulos cuando corresponda.
+
+---
+
+## 7. DASHBOARD INTELIGENTE
+
+Crear un dashboard ejecutivo moderno, compuesto por seis pestañas.
+
+### 7.1. Resumen ejecutivo
+
+Mostrar:
+
+- Población bajo control.
+- Población activa e histórica.
+- Compensación hipertensión.
+- Compensación diabetes.
+- Compensación lipídica.
+- Distribución del riesgo cardiovascular.
+- Controles pendientes.
+- Pacientes con necesidades prioritarias.
+- Cumplimiento de metas institucionales.
+
+Cada indicador debe mostrar:
+
+- Numerador.
+- Denominador.
+- Porcentaje.
+- Fecha de corte.
+- Comparación con período anterior.
+- Meta aplicable, cuando corresponda.
+- Acceso directo a nómina de respaldo.
+
+Las tarjetas deben ser interactivas.
+
+Al seleccionar un indicador, abrir la nómina correspondiente con sus filtros aplicados automáticamente.
+
+### 7.2. Gestión clínica
+
+Incluir:
+
+- Compensación HTA.
+- Compensación DM2.
+- Seguimiento LDL.
+- Control multifactorial.
+- Distribución del riesgo cardiovascular.
+- Seguimiento renal.
+- Descompensación persistente.
+- Compensación sostenida.
+- Prevención secundaria.
+
+### 7.3. Gestión preventiva
+
+Incluir:
+
+- Cobertura de evaluación renal.
+- Vigencia de HbA1c.
+- Vigencia del perfil lipídico.
+- Evaluación de pie diabético.
+- Atención podológica.
+- Tamizaje de retinopatía.
+- Electrocardiogramas.
+- Prestaciones pendientes.
+- Prestaciones próximas a vencer.
+
+### 7.4. Continuidad del cuidado
+
+Mostrar:
+
+- Controles atrasados.
+- Pacientes inasistentes.
+- Pacientes en proceso de rescate.
+- Rescates efectivos.
+- Pacientes sin próxima atención programada.
+- Tiempo promedio de recuperación de seguimiento.
+- Motivos de inasistencia.
+- Seguimiento por sector.
+
+### 7.5. Gestión asistencial
+
+Mostrar:
+
+- Demanda de controles.
+- Capacidad asistencial disponible.
+- Prestaciones programadas.
+- Prestaciones ejecutadas.
+- Brechas por profesional.
+- Necesidades asistenciales pendientes.
+- Tiempo de espera.
+- Cumplimiento de programación.
+
+### 7.6. Calidad de información
+
+Mostrar:
+
+- Registros incompletos.
+- Posibles duplicados.
+- Pacientes sin sector.
+- Evaluaciones pendientes de validación.
+- Exámenes sin unidades.
+- Errores de importación.
+- Pacientes con riesgo no evaluable.
+
+### Visualizaciones
+
+Utilizar:
+
+- Gráficos de líneas.
+- Gráficos de barras.
+- Barras apiladas.
+- Gráficos de anillo.
+- Matrices de riesgo.
+- Mapas de calor.
+- Tendencias mensuales.
+- Comparaciones entre períodos.
+- Comparaciones por sectores.
+- Indicadores con minigráficos sparkline.
+
+Todos los gráficos deben generarse desde la información disponible, no desde valores fijos incorporados en el código.
+
+---
+
+## 8. CENTRO DE PRIORIDADES ASISTENCIALES
+
+Crear un módulo central de gestión de necesidades detectadas.
+
+Este módulo debe ser uno de los componentes principales de la aplicación.
+
+Cada necesidad debe contener:
+
+- Paciente.
+- Tipo de necesidad.
+- Motivo.
+- Prioridad.
+- Regla que generó la alerta.
+- Fecha de detección.
+- Fecha recomendada de evaluación.
+- Profesional responsable.
+- Sector.
+- Estado.
+- Acciones realizadas.
+- Resultado final.
+
+Utilizar categorías operativas configurables:
+
+- Evaluación inmediata conforme a protocolo.
+- Alta prioridad.
+- Preferente.
+- Programable.
+- Preventiva.
+
+Estas categorías deben ser validadas institucionalmente y no presentarse como una clasificación oficial MINSAL si no corresponden a ella.
+
+Permitir:
+
+- Asignar responsables.
+- Asignar grupos de pacientes.
+- Solicitar citaciones.
+- Crear tareas.
+- Registrar gestiones.
+- Posponer justificadamente.
+- Derivar.
+- Resolver.
+- Descartar con justificación.
+- Reabrir alertas.
+
+Agrupar las alertas correspondientes a una misma persona.
+
+Evitar generar múltiples alertas duplicadas para un mismo problema clínico.
+
+Mostrar claramente la diferencia entre pacientes únicos y cantidad total de necesidades asistenciales.
+
+---
+
+## 9. GESTIÓN AVANZADA DE PACIENTES
+
+Crear una tabla profesional de pacientes con paginación, ordenamiento, búsqueda rápida y filtros avanzados.
+
+### Columnas configurables
+
+- Nombre.
+- Identificador.
+- Edad.
+- Sexo.
+- Estado en programa.
+- Sector.
+- Diagnósticos.
+- Riesgo cardiovascular.
+- Riesgo ECICEP.
+- Estado de compensación HTA.
+- Estado de compensación DM2.
+- Estado lipídico.
+- Categoría renal.
+- Último control.
+- Próximo control.
+- Necesidades pendientes.
+- Profesional responsable.
+
+Permitir personalizar columnas por usuario.
+
+### Filtros
+
+- Edad.
+- Grupo etario.
+- Sexo.
+- Sector.
+- Ruralidad.
+- Estado en programa.
+- Diagnósticos.
+- Multimorbilidad.
+- Riesgo cardiovascular.
+- Estratificación ECICEP.
+- Estado de compensación.
+- Categoría renal G.
+- Categoría de albuminuria A.
+- Vigencia de exámenes.
+- Controles atrasados.
+- Inasistencias.
+- Necesidades de atención.
+- Profesional responsable.
+- Prestaciones pendientes.
+
+### Acciones
+
+- Abrir ficha.
+- Seleccionar múltiples pacientes.
+- Crear una cohorte.
+- Exportar nómina autorizada.
+- Asignar responsable.
+- Solicitar citación.
+- Crear plan de intervención.
+- Incorporar a una campaña sanitaria.
+
+Toda acción masiva debe incluir validación de permisos y confirmación.
+
+No permitir eliminación masiva desde la pantalla habitual de pacientes.
+
+---
+
+## 10. FICHA INDIVIDUAL DEL PACIENTE
+
+Crear una ficha clínica complementaria moderna, compacta y altamente operativa.
+
+### Encabezado persistente
+
+Mostrar:
+
+- Identificación del paciente.
+- Edad.
+- Sexo.
+- Sector.
+- Estado en programa.
+- Diagnósticos activos.
+- Riesgo cardiovascular registrado.
+- Riesgo cardiovascular calculado y validado.
+- Estratificación ECICEP.
+- Profesional responsable.
+- Último contacto.
+- Próximo control.
+
+### Navegación interna
+
+Organizar mediante pestañas:
+
+1. Resumen inteligente.
+2. Antecedentes.
+3. Evolución clínica.
+4. Registro tradicional.
+5. Tendencias visuales.
+6. Riesgo cardiovascular.
+7. Hipertensión.
+8. Diabetes.
+9. Dislipidemia.
+10. Salud renal.
+11. Exámenes.
+12. Pie diabético.
+13. Retinopatía.
+14. Tratamientos.
+15. Plan de cuidados ECICEP.
+16. Agenda y continuidad.
+17. Derivaciones.
+18. Historial de gestiones.
+
+Mostrar únicamente los componentes pertinentes para las condiciones del paciente.
+
+### Resumen inteligente
+
+Debe ser la primera vista al ingresar.
+
+Mostrar los últimos resultados válidos de:
+
+- Presión arterial.
+- HbA1c.
+- Glicemia.
+- Colesterol LDL.
+- VFGe.
+- RAC.
+- IMC.
+- Peso.
+- Circunferencia de cintura.
+
+Cada variable debe indicar:
+
+- Valor.
+- Unidad.
+- Fecha.
+- Fuente.
+- Tendencia.
+- Meta aplicable.
+- Estado clínico.
+- Vigencia estadística, cuando corresponda.
+
+Agregar una sección visible de:
+
+- Necesidades prioritarias.
+- Exámenes pendientes.
+- Controles pendientes.
+- Evaluaciones de riesgo pendientes.
+- Acciones de seguimiento.
+- Próximas atenciones.
+
+El profesional debe poder comprender rápidamente la situación general del paciente sin revisar todas las atenciones históricas.
+
+### Evolución clínica
+
+Crear una línea de tiempo cronológica con:
+
+- Controles médicos.
+- Controles de enfermería.
+- Controles nutricionales.
+- Resultados de exámenes.
+- Atenciones podológicas.
+- Derivaciones.
+- Cambios de tratamiento.
+- Hospitalizaciones, si existe información autorizada.
+- Rescates.
+- Modificaciones del plan de cuidados.
+
+Permitir filtrar eventos por tipo, profesional y período.
+
+### Registro tradicional
+
+Mostrar cada atención en formato estructurado, incluyendo sus datos originales y procedencia.
+
+No modificar retrospectivamente los registros importados.
+
+### Tendencias visuales
+
+Incorporar gráficos longitudinales de:
+
+- Presión arterial sistólica y diastólica.
+- HbA1c.
+- Glicemia.
+- LDL.
+- Peso.
+- IMC.
+- VFGe.
+- RAC.
+
+Incluir líneas de referencia correspondientes a metas clínicas validadas.
+
+No interpolar datos faltantes como si fueran mediciones reales.
+
+---
+
+## 11. MOTOR DE RIESGO CARDIOVASCULAR
+
+Crear un motor independiente y versionado de estratificación cardiovascular.
+
+Debe poder implementar las categorías de riesgo establecidas por las orientaciones MINSAL vigentes.
+
+Preparar la estructura para:
+
+- Riesgo bajo.
+- Riesgo moderado.
+- Riesgo alto.
+- Riesgo muy alto.
+- Riesgo no evaluable.
+
+Incorporar:
+
+- Evaluación de condiciones que determinan directamente una categoría de riesgo.
+- Calculadora cardiovascular según metodología oficial aplicable.
+- Evaluación específica para personas con diabetes.
+- Antecedentes cardiovasculares.
+- Prevención primaria.
+- Prevención secundaria.
+- Factores modificadores del riesgo.
+- Evaluación de datos faltantes.
+- Historial de clasificaciones.
+- Fecha de evaluación.
+- Versión normativa utilizada.
+
+Cada resultado debe disponer de una explicación.
+
+Ejemplo de presentación:
+
+Clasificación registrada: riesgo alto.
+
+Clasificación recalculada: pendiente de validación.
+
+Factores considerados: disponibles en el detalle de evaluación.
+
+Fuente normativa: documento oficial correspondiente.
+
+No inventar porcentajes de riesgo ni reemplazar automáticamente las clasificaciones históricas.
+
+---
+
+## 12. MÓDULO DE HIPERTENSIÓN ARTERIAL Y HEARTS
+
+Integrar un módulo específico de seguimiento de hipertensión arterial.
+
+Incluir:
+
+- Registro de presión arterial.
+- Mediciones seriadas.
+- Técnica y condiciones de medición.
+- Presión arterial domiciliaria.
+- MAPA.
+- Meta terapéutica individual.
+- Criterio estadístico REM.
+- Evolución longitudinal.
+- Tratamientos registrados.
+- Adherencia.
+- Intolerancias.
+- Contraindicaciones.
+- Seguimiento del protocolo HEARTS.
+- Necesidades de revisión profesional.
+- Próxima evaluación.
+
+Permitir configurar el protocolo HEARTS según su versión oficial validada y la disponibilidad farmacológica institucional.
+
+No realizar prescripción ni intensificación automática de tratamientos.
+
+---
+
+## 13. MÓDULO DE DIABETES MELLITUS TIPO 2
+
+Desarrollar un componente integral de gestión de diabetes.
+
+Incluir:
+
+- Fecha de diagnóstico.
+- Evolución de HbA1c.
+- Glicemia.
+- Metas individualizadas.
+- Compensación estadística.
+- Tratamientos activos.
+- Uso de insulina.
+- Episodios de hipoglicemia.
+- Complicaciones microvasculares.
+- Complicaciones macrovasculares.
+- Evaluación nutricional.
+- Adherencia.
+- Riesgo cardiovascular.
+- Evaluación cardiorrenal.
+- Evaluación de pie.
+- Tamizaje de retinopatía.
+- Necesidades de seguimiento.
+
+Preparar el motor para implementar las reglas de la Vía Clínica DM2 vigente, previa validación técnica.
+
+Las recomendaciones farmacológicas deben presentarse exclusivamente como necesidades de evaluación profesional.
+
+---
+
+## 14. MÓDULO DE DISLIPIDEMIA
+
+Incluir:
+
+- Colesterol total.
+- Colesterol HDL.
+- Colesterol LDL.
+- Triglicéridos.
+- Colesterol no HDL cuando corresponda.
+- Evolución del perfil lipídico.
+- Meta LDL según riesgo cardiovascular validado.
+- Tratamientos hipolipemiantes.
+- Adherencia e intolerancias.
+- Prevención primaria y secundaria.
+- Necesidades de revisión terapéutica.
+
+Diferenciar los resultados de laboratorio, los objetivos clínicos y los criterios estadísticos.
+
+---
+
+## 15. MÓDULO DE SALUD RENAL
+
+Desarrollar un módulo avanzado de seguimiento de enfermedad renal crónica.
+
+Incluir:
+
+- Creatinina.
+- VFGe.
+- RAC.
+- Potasio.
+- Fecha y unidad de cada examen.
+- Método de cálculo de VFGe.
+- Evaluación de persistencia de alteraciones.
+- Confirmación de cronicidad.
+- Historial de función renal.
+- Seguimiento de albuminuria.
+- Factores de riesgo.
+- Tratamientos registrados.
+- Necesidades de revisión.
+- Seguimiento de derivaciones.
+
+### Matriz renal
+
+Implementar una matriz visual configurable que combine:
+
+Categorías de filtración glomerular:
+
+- G1.
+- G2.
+- G3a.
+- G3b.
+- G4.
+- G5.
+
+Categorías de albuminuria:
+
+- A1.
+- A2.
+- A3.
+
+La matriz debe mostrar la posición del paciente, su clasificación pronóstica y la fuente normativa.
+
+No diagnosticar enfermedad renal crónica exclusivamente a partir de un resultado aislado.
+
+Diferenciar:
+
+- Hallazgo renal.
+- Sospecha de enfermedad renal.
+- Enfermedad renal confirmada.
+- Evaluación incompleta.
+
+---
+
+## 16. MÓDULO DE PIE DIABÉTICO
+
+Crear un formulario clínico estructurado para registrar:
+
+- Antecedentes de ulceración.
+- Antecedentes de amputación.
+- Evaluación de sensibilidad.
+- Monofilamento.
+- Pulsos.
+- Deformidades.
+- Estado de la piel.
+- Lesiones.
+- Clasificación de riesgo de ulceración.
+- Fecha de última evaluación.
+- Próxima evaluación.
+- Atención podológica.
+- Curaciones.
+- Derivaciones.
+- Seguimiento de lesiones.
+
+Incorporar un esquema visual anatómico de ambos pies que permita localizar hallazgos y lesiones.
+
+Permitir almacenamiento seguro de imágenes clínicas únicamente en infraestructura autorizada.
+
+---
+
+## 17. MÓDULO DE RETINOPATÍA DIABÉTICA
+
+Implementar el proceso completo de tamizaje y seguimiento.
+
+Estados:
+
+- Pendiente de indicación.
+- Solicitado.
+- Programado.
+- Realizado.
+- Resultado pendiente.
+- Resultado informado.
+- No evaluable.
+- Derivado.
+- Seguimiento completado.
+
+Registrar:
+
+- Fecha del examen.
+- Tipo de examen.
+- Resultado.
+- Clasificación de retinopatía.
+- Profesional o prestador.
+- Próximo control.
+- Derivación oftalmológica.
+- Estado de garantía GES, cuando corresponda.
+
+La periodicidad debe ser configurable según el resultado del examen y la normativa validada.
+
+---
+
+## 18. GESTIÓN DE EXÁMENES Y PRESTACIONES
+
+Crear un módulo centralizado para gestionar exámenes y prestaciones de toda la población.
+
+Diferenciar tres dimensiones:
+
+### Estado operativo
+
+- No solicitado.
+- Solicitado.
+- Programado.
+- Realizado.
+- Resultado pendiente.
+- Resultado disponible.
+
+### Estado de vigencia
+
+- Vigente.
+- Próximo a vencer.
+- Vencido.
+- Sin registro.
+- No aplica.
+
+### Estado clínico
+
+- Dentro de meta.
+- Fuera de meta.
+- Hallazgo que requiere evaluación.
+- No evaluable.
+- Pendiente de validación.
+
+No utilizar la vigencia de un examen como sinónimo de normalidad clínica.
+
+Incorporar alertas anticipadas configurables.
+
+Permitir generar nóminas de pacientes por prestación pendiente.
+
+Separar siempre la periodicidad clínica de la vigencia estadística REM.
+
+---
+
+## 19. GESTIÓN FARMACOLÓGICA
+
+Crear una sección de conciliación y seguimiento farmacológico.
+
+Incluir:
+
+- Medicamento.
+- Principio activo.
+- Dosis registrada.
+- Frecuencia.
+- Vía de administración.
+- Fecha de inicio.
+- Fecha de término.
+- Profesional responsable.
+- Adherencia.
+- Intolerancias.
+- Efectos adversos.
+- Contraindicaciones registradas.
+- Historial de modificaciones.
+
+Incorporar alertas de revisión profesional sustentadas en reglas validadas.
+
+No generar recetas automáticas.
+
+No modificar tratamientos sin intervención profesional.
+
+---
+
+## 20. INTEGRACIÓN ECICEP
+
+Crear un módulo de Estrategia de Cuidado Integral Centrado en las Personas.
+
+Incluir:
+
+- Estratificación G0, G1, G2 y G3 conforme a metodología oficial validada.
+- Multimorbilidad.
+- Condiciones crónicas.
+- Riesgo cardiovascular independiente.
+- Contexto familiar.
+- Contexto social.
+- Ruralidad.
+- Redes de apoyo.
+- Dependencia.
+- Barreras de acceso.
+- Profesional gestor del caso.
+- Equipo responsable.
+
+### Plan de Cuidados Integrales
+
+Permitir registrar:
+
+- Necesidades identificadas.
+- Problemas priorizados.
+- Preferencias del paciente.
+- Objetivos consensuados.
+- Intervenciones.
+- Compromisos.
+- Responsable.
+- Fecha de inicio.
+- Fecha de evaluación.
+- Indicadores de seguimiento.
+- Resultado.
+- Estado de cumplimiento.
+
+Estados del plan:
+
+- Borrador.
+- Validado.
+- Activo.
+- En revisión.
+- Completado.
+- Suspendido con justificación.
+
+Evitar duplicar controles PSCV y ECICEP cuando corresponda una atención integrada.
+
+---
+
+## 21. GESTIÓN DE CITAS Y AGENDA
+
+Desarrollar un sistema de gestión de demanda asistencial y seguimiento de citas.
+
+Diferenciar claramente:
+
+- Necesidad asistencial detectada.
+- Sugerencia de control.
+- Solicitud de citación.
+- Cita programada.
+- Cita confirmada.
+- Atención realizada.
+- Inasistencia.
+- Reagendamiento.
+- Cancelación.
+- Cierre de necesidad.
+
+### Vistas disponibles
+
+- Lista de solicitudes.
+- Agenda diaria.
+- Agenda semanal.
+- Agenda mensual.
+- Vista por profesional.
+- Vista por sector.
+- Tablero Kanban.
+
+### Tablero Kanban
+
+Columnas:
+
+1. Necesidad detectada.
+2. Pendiente de validación.
+3. Solicitud de citación.
+4. Programada.
+5. Confirmada.
+6. Atención realizada.
+7. Seguimiento pendiente.
+
+Permitir arrastrar tarjetas entre estados únicamente cuando el usuario tenga permisos y se cumplan las condiciones del flujo.
+
+Cada cambio debe registrarse en auditoría.
+
+### Generador de necesidades asistenciales
+
+Utilizar reglas validadas considerando:
+
+- Riesgo cardiovascular.
+- Condiciones clínicas.
+- Último control.
+- Plan de cuidados.
+- Necesidades pendientes.
+- Vigencia de exámenes.
+- Frecuencia recomendada.
+- Capacidad asistencial.
+- Modalidad ECICEP, cuando corresponda.
+
+No confundir una fecha sugerida por el algoritmo con una cita realmente agendada.
+
+---
+
+## 22. CONTINUIDAD DEL CUIDADO Y RESCATE
+
+Crear un módulo específico de gestión de pacientes inasistentes.
+
+Incluir:
+
+- Fecha del último control.
+- Próxima atención esperada.
+- Fecha de inasistencia.
+- Tiempo de atraso.
+- Riesgo clínico.
+- Responsable.
+- Historial de contactos.
+- Intentos de rescate.
+- Resultado de cada gestión.
+- Motivos de inasistencia.
+- Barreras de acceso.
+- Reagendamiento.
+- Recuperación efectiva del seguimiento.
+
+Permitir registrar modalidades de contacto:
+
+- Llamada telefónica.
+- Contacto autorizado por mensajería.
+- Visita domiciliaria.
+- Coordinación con posta rural.
+- Contacto mediante red de apoyo autorizada.
+
+No realizar egresos automáticos.
+
+Los cambios de estado en el programa deben requerir fecha, motivo, responsable y validación correspondiente.
+
+Utilizar lenguaje sanitario profesional. Evitar términos comerciales como churn, fuga de clientes o retención de clientes.
+
+Si no existe un modelo predictivo validado, utilizar alertas determinísticas explicables y no presentar porcentajes ficticios de probabilidad.
+
+---
+
+## 23. CONSTRUCTOR DE COHORTES CLÍNICAS
+
+Crear una herramienta visual que permita construir grupos poblacionales utilizando condiciones lógicas.
+
+Permitir operadores:
+
+- Y.
+- O.
+- NO.
+- Igual a.
+- Mayor que.
+- Menor que.
+- Entre.
+- Contiene.
+- Sin registro.
+- Vigente.
+- Vencido.
+
+Ejemplos de cohortes:
+
+- Pacientes con HTA fuera de meta.
+- Pacientes con DM2 sin HbA1c vigente.
+- Pacientes con evaluación renal incompleta.
+- Pacientes con riesgo cardiovascular alto o muy alto.
+- Pacientes con evaluación de pie pendiente.
+- Pacientes con seguimiento retinal pendiente.
+- Pacientes inasistentes con riesgo elevado.
+- Pacientes pertenecientes a sectores rurales.
+
+Permitir:
+
+- Guardar cohortes.
+- Compartir cohortes autorizadas.
+- Crear cohortes dinámicas.
+- Crear cohortes históricas.
+- Comparar cohortes.
+- Exportar nóminas.
+- Asignar responsables.
+- Crear planes de intervención.
+- Evaluar resultados pre y postintervención.
+
+---
+
+## 24. PROGRAMACIÓN ASISTENCIAL
+
+Crear un módulo para estimar y gestionar demanda asistencial.
+
+Permitir configurar:
+
+- Dotación profesional.
+- Horas contratadas.
+- Horas disponibles.
+- Rendimientos.
+- Concentraciones de prestaciones.
+- Períodos de programación.
+- Ausentismo esperado.
+- Disponibilidad por sector.
+- Modalidad PSCV tradicional.
+- Modalidad ECICEP.
+- Prestaciones integradas.
+
+Calcular:
+
+- Demanda anual.
+- Demanda mensual.
+- Horas profesionales requeridas.
+- Capacidad disponible.
+- Brechas asistenciales.
+- Capacidad de recuperación de controles pendientes.
+- Proyección de cumplimiento.
+
+Incorporar simuladores interactivos para modificar parámetros y visualizar el impacto sobre la programación.
+
+No fijar rendimientos o concentraciones normativas sin respaldo oficial.
+
+---
+
+## 25. SIMULADOR DE METAS
+
+Crear un módulo interactivo de simulación de metas institucionales.
+
+Mostrar:
+
+- Indicador.
+- Población objetivo.
+- Numerador actual.
+- Denominador actual.
+- Resultado actual.
+- Meta seleccionada.
+- Brecha.
+- Pacientes adicionales necesarios.
+- Proyección temporal.
+- Recursos estimados.
+
+Permitir comparar diferentes escenarios.
+
+Ejemplo:
+
+- Escenario conservador.
+- Escenario esperado.
+- Escenario intensivo.
+
+Diferenciar claramente las simulaciones de los resultados reales.
+
+Considerar cambios de denominador cuando existan escenarios dinámicos.
+
+No utilizar el cumplimiento de metas como criterio único de priorización clínica.
+
+---
+
+## 26. REPORTES REM
+
+Crear un motor estadístico configurable por período y versión normativa.
+
+Implementar la estructura de los reportes REM relacionados con PSCV y ECICEP conforme a los manuales oficiales disponibles.
+
+Incluir:
+
+- Selección de año.
+- Selección de versión.
+- Fecha de corte.
+- Establecimiento.
+- Sector.
+- Grupos etarios.
+- Sexo y otras desagregaciones exigidas por la versión correspondiente.
+- Secciones.
+- Numeradores.
+- Denominadores.
+- Validación de consistencia.
+- Totales automáticos.
+
+Permitir seleccionar cualquier celda del reporte para visualizar su nómina de respaldo.
+
+Incorporar:
+
+- Reporte preliminar.
+- Reporte en revisión.
+- Reporte validado.
+- Reporte cerrado.
+- Historial de cortes.
+- Reapertura autorizada.
+- Exportación Excel.
+- Exportación PDF.
+- Exportación compatible con plantillas oficiales cuando estén disponibles.
+
+No inventar estructuras REM ni códigos de celdas.
+
+Si no se dispone de la plantilla oficial, crear un módulo de configuración y dejar pendiente su validación.
+
+---
+
+## 27. INTELIGENCIA ARTIFICIAL
+
+Crear un copiloto de inteligencia sanitaria denominado:
+
+**PSCV Copilot**
+
+La IA debe permitir realizar consultas en lenguaje natural sobre información autorizada.
+
+Ejemplos:
+
+- ¿Qué pacientes requieren seguimiento prioritario?
+- ¿Qué sector concentra mayores necesidades asistenciales?
+- ¿Qué prestaciones presentan mayores brechas?
+- ¿Cuántos pacientes requieren evaluación renal?
+- ¿Cómo ha evolucionado la compensación durante el último año?
+- ¿Qué necesidades de atención podrían coordinarse?
+- ¿Qué reglas normativas se utilizaron para calcular un indicador?
+
+La IA debe entregar respuestas estructuradas con:
+
+- Resumen.
+- Datos utilizados.
+- Fecha de corte.
+- Criterio aplicado.
+- Limitaciones.
+- Fuente normativa, cuando corresponda.
+- Acciones sugeridas para evaluación profesional.
+
+Separar estrictamente:
+
+1. Motor de reglas clínicas determinísticas.
+2. Motor estadístico.
+3. Modelos predictivos validados.
+4. Asistente generativo.
+
+La IA generativa no debe calcular por sí sola los indicadores clínicos ni reemplazar los algoritmos validados.
+
+No enviar información clínica identificable a Gemini ni a servicios externos no autorizados.
+
+En modo demostrativo utilizar exclusivamente datos sintéticos.
+
+Si no existe un entorno institucional autorizado, limitar el copiloto a información anonimizada, agregada o ficticia.
+
+---
+
+## 28. IMPORTACIÓN MASIVA DE INFORMACIÓN
+
+Crear un asistente profesional de importación Excel y CSV.
+
+### Flujo
+
+Paso 1: seleccionar archivo.
+
+Paso 2: identificar hojas disponibles.
+
+Paso 3: detectar encabezados.
+
+Paso 4: mapear columnas.
+
+Paso 5: previsualizar información.
+
+Paso 6: validar tipos de datos y unidades.
+
+Paso 7: detectar posibles duplicados.
+
+Paso 8: identificar errores.
+
+Paso 9: confirmar estrategia de actualización.
+
+Paso 10: ejecutar importación autorizada.
+
+Paso 11: generar informe de resultados.
+
+Permitir:
+
+- Guardar plantillas de importación.
+- Reutilizar mapeos.
+- Identificar registros nuevos.
+- Actualizar registros existentes.
+- Conservar registros históricos.
+- Registrar procedencia.
+- Importar atenciones longitudinales.
+- Importar resultados de laboratorio.
+- Importar diagnósticos.
+- Importar información de agenda.
+- Importar prestaciones.
+- Revertir cargas cuando sea técnicamente seguro y autorizado.
+
+No sobrescribir indiscriminadamente resultados históricos.
+
+Mantener trazabilidad del archivo, fila de origen y fecha de importación.
+
+---
+
+## 29. CENTRO DE CALIDAD DE INFORMACIÓN
+
+Crear herramientas de validación para:
+
+- Identificadores inválidos.
+- Registros potencialmente duplicados.
+- Fechas inconsistentes.
+- Unidades incorrectas.
+- Valores fuera de rangos configurados.
+- Datos obligatorios faltantes.
+- Diagnósticos contradictorios.
+- Pacientes sin sector.
+- Exámenes sin fecha.
+- Estados inconsistentes.
+- Registros sin procedencia.
+
+Permitir asignar observaciones, corregir registros autorizados, justificar excepciones y mantener historial de modificaciones.
+
+No corregir automáticamente información clínica sin validación.
+
+---
+
+## 30. BIBLIOTECA NORMATIVA
+
+Crear un repositorio documental interno.
+
+Cada documento debe registrar:
+
+- Título.
+- Institución emisora.
+- Tipo de documento.
+- Año.
+- Versión.
+- Fecha de publicación.
+- Fecha de vigencia.
+- URL oficial.
+- Archivo asociado.
+- Módulos relacionados.
+- Estado de revisión.
+- Responsable de validación.
+
+Permitir cargar documentos PDF y asociarlos a reglas clínicas o estadísticas.
+
+Mostrar alertas sobre documentos pendientes de revisión, reemplazados o históricos.
+
+No asumir que una nueva publicación reemplaza automáticamente una orientación anterior sin verificar su alcance.
+
+---
+
+## 31. MOTOR CENTRAL DE REGLAS CLÍNICAS Y ESTADÍSTICAS
+
+Este componente es obligatorio.
+
+No distribuir reglas clínicas directamente dentro de los componentes visuales.
+
+Crear un motor centralizado que permita configurar:
+
+- Código de regla.
+- Nombre.
+- Descripción.
+- Tipo de regla.
+- Documento fuente.
+- Página o sección de referencia.
+- Versión.
+- Fecha de vigencia.
+- Población objetivo.
+- Variables de entrada.
+- Condiciones.
+- Operadores.
+- Exclusiones.
+- Excepciones.
+- Resultado esperado.
+- Prioridad.
+- Acción sugerida.
+- Responsable de validación.
+
+Estados:
+
+- Borrador.
+- En revisión.
+- Validada.
+- Activa.
+- Suspendida.
+- Histórica.
+
+Separar tres tipos de reglas:
+
+### Reglas clínicas
+
+Metas individualizadas, evaluación de riesgo, necesidades de seguimiento y alertas.
+
+### Reglas estadísticas
+
+Definiciones REM, vigencias, denominadores y criterios de compensación estadística.
+
+### Reglas institucionales
+
+Metas locales, programación asistencial y prioridades operativas.
+
+Implementar un simulador de reglas que permita probarlas antes de su activación.
+
+Cada cálculo debe almacenar la versión utilizada y permitir su reproducción histórica.
+
+No recalcular retroactivamente reportes cerrados sin generar una nueva versión autorizada.
+
+---
+
+## 32. SEGURIDAD Y CONTROL DE ACCESO
+
+Implementar seguridad desde el diseño.
+
+Considerar el marco normativo chileno aplicable a datos personales y registros clínicos, incluyendo las leyes 19.628, 21.719 y 20.584, según su vigencia y alcance.
+
+Crear perfiles:
+
+- Administrador institucional.
+- Dirección.
+- Referente PSCV.
+- Médico.
+- Enfermería.
+- Nutricionista.
+- Podología.
+- Profesional ECICEP.
+- SOME.
+- Estadística.
+- Auditor.
+- Usuario de consulta autorizada.
+
+Aplicar mínimo privilegio.
+
+El personal administrativo debe acceder únicamente a la información necesaria para sus funciones.
+
+Incorporar:
+
+- Autenticación.
+- Autorización en servidor.
+- Control de sesión.
+- Cierre por inactividad.
+- Gestión de contraseñas.
+- Autenticación multifactor cuando esté disponible.
+- Cifrado en tránsito.
+- Protección de información almacenada.
+- Restricción de exportaciones.
+- Registro de accesos.
+- Auditoría de modificaciones.
+- Respaldo y recuperación.
+- Separación de ambientes.
+- Gestión de incidentes.
+
+No implementar un interruptor que permita desactivar la privacidad de un paciente.
+
+No permitir eliminación física de registros clínicos mediante acciones habituales de usuario.
+
+---
+
+## 33. AUDITORÍA Y TRAZABILIDAD
+
+Crear una bitácora que registre:
+
+- Inicio y cierre de sesión.
+- Acceso a ficha.
+- Modificaciones.
+- Importaciones.
+- Exportaciones.
+- Cambios de estado.
+- Activación de reglas.
+- Validación de reportes.
+- Asignación de responsables.
+- Cierre de alertas.
+- Acciones administrativas.
+
+Registrar:
+
+- Usuario.
+- Rol.
+- Fecha y hora.
+- Tipo de acción.
+- Entidad afectada.
+- Estado anterior y posterior cuando corresponda.
+- Motivo.
+- Identificador de operación.
+
+La bitácora no debe poder ser alterada por usuarios habituales.
+
+---
+
+## 34. MODELO DE DATOS
+
+Diseñar un modelo relacional normalizado que contemple, como mínimo:
+
+- Institutions.
+- Sectors.
+- CareTeams.
+- Users.
+- Roles.
+- Permissions.
+- Patients.
+- ProgramEnrollments.
+- Diagnoses.
+- ClinicalEncounters.
+- VitalSigns.
+- LaboratoryResults.
+- CardiovascularRiskAssessments.
+- RenalAssessments.
+- FootAssessments.
+- RetinalScreenings.
+- Medications.
+- MedicationReviews.
+- ECICEPAssessments.
+- CarePlans.
+- CarePlanObjectives.
+- ClinicalNeeds.
+- Alerts.
+- Appointments.
+- ContactAttempts.
+- RescueProcesses.
+- Referrals.
+- GESTracking.
+- Cohorts.
+- Interventions.
+- InterventionOutcomes.
+- InstitutionalTargets.
+- ClinicalRules.
+- StatisticalRules.
+- RuleVersions.
+- NormativeDocuments.
+- ImportJobs.
+- DataQualityIssues.
+- REMDefinitions.
+- REMSnapshots.
+- Notifications.
+- AuditLogs.
+
+Definir relaciones, índices, claves primarias, claves foráneas y restricciones de integridad.
+
+Utilizar identificadores internos estables.
+
+Evitar utilizar el RUT como única clave primaria.
+
+Utilizar un modelo longitudinal que permita almacenar múltiples resultados y atenciones sin sobrescribir el historial.
+
+---
+
+## 35. INTEROPERABILIDAD
+
+Diseñar adaptadores para futuras integraciones con:
+
+- Ficha clínica electrónica institucional.
+- Sistemas de laboratorio.
+- Sistemas de agenda.
+- Sistemas administrativos.
+- Sistemas de estadística.
+- Sistemas oficiales GES.
+- Repositorios institucionales.
+
+Preparar compatibilidad con estándares HL7 FHIR cuando corresponda.
+
+Considerar recursos como:
+
+- Patient.
+- Condition.
+- Observation.
+- Encounter.
+- Appointment.
+- MedicationRequest.
+- CarePlan.
+- DiagnosticReport.
+- ServiceRequest.
+
+No afirmar que existe una integración efectiva hasta disponer de interfaces autorizadas, documentación y pruebas.
+
+---
+
+## 36. DATOS DEMOSTRATIVOS
+
+Crear un modo demostrativo claramente identificado.
+
+Generar pacientes completamente ficticios con:
+
+- Diferentes edades.
+- Sectores urbanos y rurales.
+- Diagnósticos variados.
+- Registros longitudinales.
+- Diferentes estados de compensación.
+- Exámenes vigentes y vencidos.
+- Evaluaciones de riesgo.
+- Citas.
+- Inasistencias.
+- Planes de cuidado.
+- Derivaciones.
+- Necesidades asistenciales.
+
+Los datos deben ser coherentes entre módulos.
+
+No utilizar nombres, RUT, teléfonos ni antecedentes clínicos reales.
+
+Incluir un mecanismo restringido para restaurar el ambiente demostrativo.
+
+Todos los indicadores y gráficos deben calcularse a partir de este conjunto de datos.
+
+No utilizar números fijos para aparentar funcionalidades operativas.
+
+---
+
+## 37. REQUISITOS DE EXPERIENCIA DE USUARIO
+
+Implementar en toda la aplicación:
+
+- Estados de carga.
+- Skeleton loaders.
+- Estados vacíos.
+- Mensajes de error comprensibles.
+- Confirmación de operaciones sensibles.
+- Notificaciones.
+- Paginación.
+- Ordenamiento.
+- Filtros rápidos.
+- Filtros avanzados.
+- Búsquedas con debounce.
+- Guardado de preferencias.
+- Navegación mediante breadcrumbs.
+- Menú lateral colapsable.
+- Diseño responsive.
+- Accesibilidad mediante teclado.
+- Contraste suficiente.
+- Formularios con validación.
+- Ayuda contextual.
+
+Utilizar paneles laterales para consultas rápidas y formularios, evitando abrir pantallas completas innecesariamente.
+
+Permitir abrir una vista rápida del paciente desde cualquier módulo sin perder la consulta original.
+
+---
+
+## 38. PRUEBAS Y CRITERIOS DE ACEPTACIÓN
+
+Implementar pruebas automatizadas para:
+
+- Motor de reglas.
+- Cálculos estadísticos.
+- Manejo de datos faltantes.
+- Condiciones límite.
+- Conversión de unidades.
+- Fecha de corte.
+- Vigencia de exámenes.
+- Clasificación de riesgo.
+- Permisos.
+- Importaciones.
+- Generación de alertas.
+- Prevención de alertas duplicadas.
+- Cohortes.
+- Reportes.
+- Auditoría.
+
+Incluir pruebas de seguridad y separación de información entre establecimientos.
+
+Verificar que:
+
+- Todos los botones funcionen.
+- Todos los filtros modifiquen realmente los resultados.
+- Las tarjetas permitan acceder a sus nóminas.
+- Las exportaciones utilicen los filtros seleccionados.
+- Los cambios persistan.
+- Los reportes se calculen desde registros reales o sintéticos.
+- Las reglas no validadas no generen recomendaciones clínicas activas.
+- No existan módulos visualmente completos pero funcionalmente vacíos sin señalización.
+
+Identificar explícitamente las funcionalidades demostrativas, operativas y pendientes de integración.
+
+---
+
+## 39. PLAN DE DESARROLLO
+
+Construir la aplicación progresivamente.
+
+### FASE 1 — FUNDAMENTOS
+
+Implementar:
+
+- Arquitectura.
+- Sistema de diseño.
+- Navegación.
+- Modelo de datos.
+- Autenticación demostrativa o real según infraestructura.
+- Usuarios y permisos.
+- Gestión de pacientes.
+- Importaciones.
+- Ficha longitudinal.
+- Dashboard inicial.
+- Motor de reglas versionado.
+
+### FASE 2 — GESTIÓN CLÍNICA
+
+Implementar:
+
+- Resumen inteligente.
+- Riesgo cardiovascular.
+- Hipertensión.
+- Diabetes.
+- Dislipidemia.
+- Salud renal.
+- Exámenes.
+- Pie diabético.
+- Retinopatía.
+- Tratamientos.
+
+### FASE 3 — GESTIÓN ASISTENCIAL
+
+Implementar:
+
+- Centro de prioridades.
+- Cohortes.
+- Agenda.
+- Gestión de citas.
+- Rescate.
+- Continuidad del cuidado.
+- Derivaciones.
+
+### FASE 4 — ECICEP
+
+Implementar:
+
+- Estratificación.
+- Planes de cuidados.
+- Gestión de casos.
+- Seguimiento de intervenciones.
+- Atención integrada.
+
+### FASE 5 — INTELIGENCIA SANITARIA
+
+Implementar:
+
+- Programación asistencial.
+- Simulador de metas.
+- Análisis longitudinal.
+- Reportes REM.
+- Copiloto de inteligencia artificial.
+- Evaluación de resultados.
+
+### FASE 6 — PROFESIONALIZACIÓN
+
+Implementar:
+
+- Auditoría avanzada.
+- Seguridad.
+- Interoperabilidad.
+- Configuración multiestablecimiento.
+- Pruebas automatizadas.
+- Documentación.
+- Preparación para despliegue institucional.
+
+No eliminar ni reconstruir funcionalidades operativas al incorporar nuevas fases.
+
+---
+
+## 40. ENTREGABLES TÉCNICOS
+
+Generar:
+
+- Código fuente organizado.
+- Componentes reutilizables.
+- Modelo de base de datos.
+- Migraciones.
+- Servicios.
+- Repositorios.
+- Adaptadores de persistencia.
+- Motor de reglas.
+- Datos sintéticos.
+- Pruebas.
+- Documentación de instalación.
+- Archivo README.
+- Archivo de variables de entorno de ejemplo.
+- Documentación de API.
+- Manual de usuario.
+- Registro de funcionalidades implementadas.
+- Registro de funcionalidades pendientes.
+- Instrucciones para despliegue institucional.
+
+---
+
+## 41. INSTRUCCIÓN FINAL DE EJECUCIÓN
+
+Comienza a construir inmediatamente PSCV Intelligence PRO.
+
+No respondas únicamente con una descripción, un informe de arquitectura o una lista de funcionalidades.
+
+Genera la aplicación y su código.
+
+Prioriza inicialmente una base funcional, sólida y extensible.
+
+Construye primero el sistema de diseño, navegación global, dashboard, gestión de pacientes, ficha individual, persistencia de datos sintéticos, importación de archivos y motor central de reglas.
+
+Después incorpora progresivamente los demás módulos, respetando el plan de desarrollo.
+
+Utiliza componentes reales y funcionales.
+
+Mantén coherencia visual y operativa entre todas las pantallas.
+
+Cuando no exista una regla clínica validada, muestra claramente «Pendiente de validación normativa».
+
+Cuando no exista integración externa, muestra «Integración pendiente» y no simules una conexión real.
+
+La aplicación debe tener la calidad visual, estructural y funcional de una plataforma sanitaria enterprise, preparada para evolucionar hacia un sistema institucional seguro.
+
+El objetivo no es crear solamente un registro cardiovascular, sino una plataforma integral de gestión proactiva de la salud cardiovascular, cardiorrenal y poblacional.
+
+**Comienza el desarrollo ahora.**
