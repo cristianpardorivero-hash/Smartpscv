@@ -8,6 +8,12 @@ import {
   Patient,
   SanitizedDatabaseConfig,
 } from '../shared/types';
+import {
+  decryptJsonEnvelope,
+  encryptJsonEnvelope,
+  isEncryptedEnvelope,
+  resolveDataEncryptionKey,
+} from './cryptoStore';
 import { DatabaseState } from './seedCurepto';
 
 export interface PostgresConnectionInfo {
@@ -25,6 +31,66 @@ export interface PostgresManualInput {
   password?: string;
   sslMode?: DatabaseSslMode;
   useSavedPassword?: boolean;
+}
+
+const BLOCKED_SSRF_HOSTS = new Set([
+  '169.254.169.254',
+  '169.254.170.2',
+  'fd00:ec2::254',
+  'metadata.google.internal',
+  'metadata',
+  '0.0.0.0',
+  '::',
+]);
+
+/**
+ * Validates that a dynamic PostgreSQL host requested at runtime does not target
+ * cloud instance metadata services (AWS/GCP/Azure link-local 169.254.x.x) or
+ * restricted internal addresses unless explicitly listed in ALLOWED_DB_HOSTS.
+ */
+export function validateSafeDatabaseHost(rawHost: string): void {
+  const host = rawHost.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host || /\s/.test(host)) {
+    throw new Error('Debe especificar un Host o IP válido para PostgreSQL (ej: 10.4.93.170 o localhost).');
+  }
+
+  const allowedEnv = (process.env.ALLOWED_DB_HOSTS || '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  if (allowedEnv.includes(host)) {
+    return;
+  }
+
+  if (
+    BLOCKED_SSRF_HOSTS.has(host) ||
+    host.startsWith('169.254.') ||
+    host.startsWith('fe80:') ||
+    host.endsWith('.internal.cloudapp.net')
+  ) {
+    throw new Error(
+      'Host PostgreSQL bloqueado por política anti-SSRF: no se permite conectar a direcciones de metadatos cloud o link-local (169.254.x.x).'
+    );
+  }
+}
+
+function serializePatientForPg(patient: Patient, key: Buffer | null): string {
+  const plainJson = JSON.stringify(patient);
+  if (!key) return plainJson;
+  return JSON.stringify(encryptJsonEnvelope(plainJson, key));
+}
+
+function deserializePatientFromPg(rawData: unknown, key: Buffer | null): Patient {
+  if (isEncryptedEnvelope(rawData)) {
+    if (!key) {
+      throw new Error(
+        'Los registros de pacientes en PostgreSQL están cifrados con AES-256-GCM, pero falta DATA_ENCRYPTION_KEY en el servidor.'
+      );
+    }
+    const decrypted = decryptJsonEnvelope(rawData, key);
+    return JSON.parse(decrypted) as Patient;
+  }
+  return rawData as Patient;
 }
 
 function isPlaceholder(val: string | undefined): boolean {
@@ -112,6 +178,7 @@ function sanitizeDatabaseUrl(rawUrl: string): {
   if (!parsed.hostname) {
     throw new Error('La URL de conexión no incluye un host válido.');
   }
+  validateSafeDatabaseHost(parsed.hostname);
   const sslMode = parsed.searchParams.get('sslmode');
   // Strip Prisma-specific ?schema=public query param so standard `pg` connects cleanly
   if (parsed.searchParams.has('schema')) {
@@ -254,9 +321,7 @@ export function buildPostgresConfigFromInput(
   const username = (input.username || '').trim();
   const sslMode: DatabaseSslMode = input.sslMode || 'disable';
 
-  if (!host || /\s/.test(host)) {
-    throw new Error('Debe especificar un Host o IP válido para PostgreSQL (ej: 10.4.93.170 o localhost).');
-  }
+  validateSafeDatabaseHost(host);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('El puerto PostgreSQL debe estar entre 1 y 65535 (por defecto 5432).');
   }
@@ -317,19 +382,19 @@ export function formatPostgresConnectionError(err: unknown, label: string): stri
   if (code === '3D000') {
     return `La base de datos indicada en ${label} no existe en el servidor PostgreSQL.`;
   }
-  if (code === 'ECONNREFUSED') {
-    return `Conexión rechazada por ${label}: verifique que PostgreSQL esté activo y aceptando conexiones en ese puerto.`;
-  }
-  if (code === 'ETIMEDOUT' || code === 'ENETUNREACH' || code === 'EHOSTUNREACH') {
-    return `Tiempo de espera agotado o red inalcanzable hacia ${label}. Si es una IP de intranet hospitalaria (ej. 10.x.x.x), la aplicación debe ejecutarse dentro de la red local/VPN institucional.`;
-  }
-  if (code === 'ENOTFOUND') {
-    return `No se pudo resolver el host de ${label}. Verifique la dirección IP o nombre de servidor.`;
+  if (
+    code === 'ECONNREFUSED' ||
+    code === 'ETIMEDOUT' ||
+    code === 'ENETUNREACH' ||
+    code === 'EHOSTUNREACH' ||
+    code === 'ENOTFOUND'
+  ) {
+    return `No fue posible establecer conexión de red con el servidor PostgreSQL (${label}). Verifique que el host sea accesible desde la red institucional y que el servicio PostgreSQL esté activo.`;
   }
   if (rawMsg.toLowerCase().includes('certificate') || rawMsg.toLowerCase().includes('ssl')) {
-    return `Error TLS/SSL conectando a ${label}: ${rawMsg}. Si usa certificado interno en intranet, seleccione "TLS sin verificar CA" o "Desactivado" según la política de pg_hba.conf.`;
+    return `Error TLS/SSL conectando a ${label}. Si usa certificado interno en intranet, seleccione "TLS sin verificar CA" o "Desactivado" según la política de pg_hba.conf.`;
   }
-  return `No se pudo conectar a ${label}: ${rawMsg}`;
+  return `No se pudo conectar al servidor PostgreSQL (${label}).`;
 }
 
 export async function inspectPostgresConnection(
@@ -531,6 +596,14 @@ export class PostgresStore {
   private readonly pool: Pool;
   public readonly label: string;
   private writeChain: Promise<void> = Promise.resolve();
+  private hasCommittedSnapshot = false;
+  private lastMetaJson = new Map<string, string>();
+  private lastPatientJson = new Map<string, string>();
+  private lastNeedJson = new Map<string, string>();
+  private lastApptJson = new Map<string, string>();
+  private lastRescueJson = new Map<string, string>();
+  private pendingState: DatabaseState | null = null;
+  private drainScheduled = false;
 
   constructor(info: PostgresConnectionInfo) {
     this.label = info.label;
@@ -621,7 +694,7 @@ export class PostgresStore {
     }
 
     const [patientsRes, needsRes, apptsRes, rescuesRes] = await Promise.all([
-      this.pool.query<{ data: Patient }>('SELECT data FROM pscv_patients ORDER BY id ASC'),
+      this.pool.query<{ data: unknown }>('SELECT data FROM pscv_patients ORDER BY id ASC'),
       this.pool.query<{ data: ClinicalNeed }>('SELECT data FROM pscv_clinical_needs ORDER BY id ASC'),
       this.pool.query<{ data: DatabaseState['appointments'][number] }>(
         'SELECT data FROM pscv_appointments ORDER BY id ASC'
@@ -631,20 +704,21 @@ export class PostgresStore {
       ),
     ]);
 
+    const encKey = resolveDataEncryptionKey();
     const cfg = (metaMap.get('config') || {}) as {
       demoMode?: boolean;
       lastUpdatedAt?: string;
       defaultCutDate?: string;
     };
 
-    return {
+    const loadedState: DatabaseState = {
       demoMode: Boolean(cfg.demoMode ?? false),
       lastUpdatedAt: cfg.lastUpdatedAt || new Date().toISOString(),
       defaultCutDate: cfg.defaultCutDate || '2026-12-02',
       institutions: (metaMap.get('institutions') as DatabaseState['institutions']) || [],
       sectors: (metaMap.get('sectors') as DatabaseState['sectors']) || [],
       users: (metaMap.get('users') as DatabaseState['users']) || [],
-      patients: patientsRes.rows.map((r) => r.data),
+      patients: patientsRes.rows.map((r) => deserializePatientFromPg(r.data, encKey)),
       clinicalNeeds: needsRes.rows.map((r) => r.data),
       appointments: apptsRes.rows.map((r) => r.data),
       rescues: rescuesRes.rows.map((r) => r.data),
@@ -667,12 +741,26 @@ export class PostgresStore {
       authLockouts: (metaMap.get('authLockouts') as DatabaseState['authLockouts']) || {},
       pseudonymSalt: (metaMap.get('pseudonymSalt') as string | undefined) || undefined,
     };
+
+    // Prime incremental diff caches so subsequent single-record mutations only write dirty rows
+    this.lastMetaJson = new Map();
+    for (const [k, v] of metaMap.entries()) {
+      this.lastMetaJson.set(k, JSON.stringify(v));
+    }
+    this.lastPatientJson = new Map(loadedState.patients.map((p) => [p.id, JSON.stringify(p)]));
+    this.lastNeedJson = new Map(loadedState.clinicalNeeds.map((n) => [n.id, JSON.stringify(n)]));
+    this.lastApptJson = new Map(loadedState.appointments.map((a) => [a.id, JSON.stringify(a)]));
+    this.lastRescueJson = new Map(loadedState.rescues.map((r) => [r.id, JSON.stringify(r)]));
+    this.hasCommittedSnapshot = true;
+
+    return loadedState;
   }
 
   public async saveStateImmediate(state: DatabaseState): Promise<void> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      const encKey = resolveDataEncryptionKey();
 
       const metaPayloads: Record<(typeof META_KEYS)[number], unknown> = {
         config: {
@@ -702,29 +790,65 @@ export class PostgresStore {
         pseudonymSalt: state.pseudonymSalt || '',
       };
 
-      const metaKeys = META_KEYS as readonly string[];
-      const metaJsons = metaKeys.map((k) => JSON.stringify(metaPayloads[k as (typeof META_KEYS)[number]]));
-      await client.query(
-        `
-        INSERT INTO pscv_store_meta (key, data, updated_at)
-        SELECT t.key, t.data, NOW()
-        FROM UNNEST($1::text[], $2::jsonb[]) AS t(key, data)
-        ON CONFLICT (key) DO UPDATE SET
-          data = EXCLUDED.data,
-          updated_at = NOW()
-        `,
-        [metaKeys, metaJsons]
-      );
+      const nextMetaJson = new Map<string, string>();
+      const dirtyMetaKeys: string[] = [];
+      const dirtyMetaJsons: string[] = [];
+      for (const k of META_KEYS) {
+        const json = JSON.stringify(metaPayloads[k]);
+        nextMetaJson.set(k, json);
+        if (!this.hasCommittedSnapshot || this.lastMetaJson.get(k) !== json) {
+          dirtyMetaKeys.push(k);
+          dirtyMetaJsons.push(json);
+        }
+      }
+      if (dirtyMetaKeys.length > 0) {
+        await client.query(
+          `
+          INSERT INTO pscv_store_meta (key, data, updated_at)
+          SELECT t.key, t.data, NOW()
+          FROM UNNEST($1::text[], $2::jsonb[]) AS t(key, data)
+          ON CONFLICT (key) DO UPDATE SET
+            data = EXCLUDED.data,
+            updated_at = NOW()
+          `,
+          [dirtyMetaKeys, dirtyMetaJsons]
+        );
+      }
 
-      // Patients (chunked UNNEST upserts)
+      // Patients (incremental dirty-row chunked UNNEST upserts, encrypted at rest when DATA_ENCRYPTION_KEY is configured)
       const patients = state.patients || [];
-      const patientIds = patients.map((p) => p.id);
-      if (patientIds.length === 0) {
-        await client.query('DELETE FROM pscv_patients');
+      const nextPatientJson = new Map<string, string>();
+      const dirtyPatients: Array<{ row: Patient; payloadJson: string }> = [];
+      for (const p of patients) {
+        const plainJson = JSON.stringify(p);
+        nextPatientJson.set(p.id, plainJson);
+        if (!this.hasCommittedSnapshot || this.lastPatientJson.get(p.id) !== plainJson) {
+          dirtyPatients.push({
+            row: p,
+            payloadJson: serializePatientForPg(p, encKey),
+          });
+        }
+      }
+      if (patients.length === 0) {
+        if (!this.hasCommittedSnapshot || this.lastPatientJson.size > 0) {
+          await client.query('DELETE FROM pscv_patients');
+        }
       } else {
-        await client.query('DELETE FROM pscv_patients WHERE NOT (id = ANY($1::text[]))', [patientIds]);
-        for (let i = 0; i < patients.length; i += 250) {
-          const chunk = patients.slice(i, i + 250);
+        if (!this.hasCommittedSnapshot) {
+          await client.query('DELETE FROM pscv_patients WHERE NOT (id = ANY($1::text[]))', [
+            Array.from(nextPatientJson.keys()),
+          ]);
+        } else {
+          const removedPatientIds: string[] = [];
+          for (const prevId of this.lastPatientJson.keys()) {
+            if (!nextPatientJson.has(prevId)) removedPatientIds.push(prevId);
+          }
+          if (removedPatientIds.length > 0) {
+            await client.query('DELETE FROM pscv_patients WHERE id = ANY($1::text[])', [removedPatientIds]);
+          }
+        }
+        for (let i = 0; i < dirtyPatients.length; i += 250) {
+          const chunk = dirtyPatients.slice(i, i + 250);
           await client.query(
             `
             INSERT INTO pscv_patients (id, institution_id, sector_id, rut_masked, full_name, program_status, data, updated_at)
@@ -741,27 +865,49 @@ export class PostgresStore {
               updated_at = NOW()
             `,
             [
-              chunk.map((p) => p.id),
-              chunk.map((p) => p.institutionId || 'inst-curepto'),
-              chunk.map((p) => p.sectorId || null),
-              chunk.map((p) => p.rutMasked || ''),
-              chunk.map((p) => p.fullName || ''),
-              chunk.map((p) => p.programStatus || 'Activo'),
-              chunk.map((p) => JSON.stringify(p)),
+              chunk.map((c) => c.row.id),
+              chunk.map((c) => c.row.institutionId || 'inst-curepto'),
+              chunk.map((c) => c.row.sectorId || null),
+              chunk.map((c) => c.row.rutMasked || ''),
+              chunk.map((c) => (encKey ? '[CIFRADO_AES_256_GCM]' : c.row.fullName || '')),
+              chunk.map((c) => c.row.programStatus || 'Activo'),
+              chunk.map((c) => c.payloadJson),
             ]
           );
         }
       }
 
-      // Clinical Needs (chunked UNNEST upserts)
+      // Clinical Needs (incremental dirty-row chunked UNNEST upserts)
       const needs = state.clinicalNeeds || [];
-      const needIds = needs.map((n) => n.id);
-      if (needIds.length === 0) {
-        await client.query('DELETE FROM pscv_clinical_needs');
+      const nextNeedJson = new Map<string, string>();
+      const dirtyNeeds: Array<{ row: ClinicalNeed; json: string }> = [];
+      for (const n of needs) {
+        const json = JSON.stringify(n);
+        nextNeedJson.set(n.id, json);
+        if (!this.hasCommittedSnapshot || this.lastNeedJson.get(n.id) !== json) {
+          dirtyNeeds.push({ row: n, json });
+        }
+      }
+      if (needs.length === 0) {
+        if (!this.hasCommittedSnapshot || this.lastNeedJson.size > 0) {
+          await client.query('DELETE FROM pscv_clinical_needs');
+        }
       } else {
-        await client.query('DELETE FROM pscv_clinical_needs WHERE NOT (id = ANY($1::text[]))', [needIds]);
-        for (let i = 0; i < needs.length; i += 500) {
-          const chunk = needs.slice(i, i + 500);
+        if (!this.hasCommittedSnapshot) {
+          await client.query('DELETE FROM pscv_clinical_needs WHERE NOT (id = ANY($1::text[]))', [
+            Array.from(nextNeedJson.keys()),
+          ]);
+        } else {
+          const removedNeedIds: string[] = [];
+          for (const prevId of this.lastNeedJson.keys()) {
+            if (!nextNeedJson.has(prevId)) removedNeedIds.push(prevId);
+          }
+          if (removedNeedIds.length > 0) {
+            await client.query('DELETE FROM pscv_clinical_needs WHERE id = ANY($1::text[])', [removedNeedIds]);
+          }
+        }
+        for (let i = 0; i < dirtyNeeds.length; i += 500) {
+          const chunk = dirtyNeeds.slice(i, i + 500);
           await client.query(
             `
             INSERT INTO pscv_clinical_needs (id, patient_id, dedup_key, status, data, updated_at)
@@ -776,25 +922,47 @@ export class PostgresStore {
               updated_at = NOW()
             `,
             [
-              chunk.map((n) => n.id),
-              chunk.map((n) => n.patientId),
-              chunk.map((n) => n.dedupKey || ''),
-              chunk.map((n) => n.status || 'Abierta'),
-              chunk.map((n) => JSON.stringify(n)),
+              chunk.map((c) => c.row.id),
+              chunk.map((c) => c.row.patientId),
+              chunk.map((c) => c.row.dedupKey || ''),
+              chunk.map((c) => c.row.status || 'Abierta'),
+              chunk.map((c) => c.json),
             ]
           );
         }
       }
 
-      // Appointments
+      // Appointments (incremental dirty-row upserts)
       const appts = state.appointments || [];
-      const apptIds = appts.map((a) => a.id);
-      if (apptIds.length === 0) {
-        await client.query('DELETE FROM pscv_appointments');
+      const nextApptJson = new Map<string, string>();
+      const dirtyAppts: Array<{ row: DatabaseState['appointments'][number]; json: string }> = [];
+      for (const a of appts) {
+        const json = JSON.stringify(a);
+        nextApptJson.set(a.id, json);
+        if (!this.hasCommittedSnapshot || this.lastApptJson.get(a.id) !== json) {
+          dirtyAppts.push({ row: a, json });
+        }
+      }
+      if (appts.length === 0) {
+        if (!this.hasCommittedSnapshot || this.lastApptJson.size > 0) {
+          await client.query('DELETE FROM pscv_appointments');
+        }
       } else {
-        await client.query('DELETE FROM pscv_appointments WHERE NOT (id = ANY($1::text[]))', [apptIds]);
-        for (let i = 0; i < appts.length; i += 500) {
-          const chunk = appts.slice(i, i + 500);
+        if (!this.hasCommittedSnapshot) {
+          await client.query('DELETE FROM pscv_appointments WHERE NOT (id = ANY($1::text[]))', [
+            Array.from(nextApptJson.keys()),
+          ]);
+        } else {
+          const removedApptIds: string[] = [];
+          for (const prevId of this.lastApptJson.keys()) {
+            if (!nextApptJson.has(prevId)) removedApptIds.push(prevId);
+          }
+          if (removedApptIds.length > 0) {
+            await client.query('DELETE FROM pscv_appointments WHERE id = ANY($1::text[])', [removedApptIds]);
+          }
+        }
+        for (let i = 0; i < dirtyAppts.length; i += 500) {
+          const chunk = dirtyAppts.slice(i, i + 500);
           await client.query(
             `
             INSERT INTO pscv_appointments (id, patient_id, stage, data, updated_at)
@@ -808,24 +976,46 @@ export class PostgresStore {
               updated_at = NOW()
             `,
             [
-              chunk.map((a) => a.id),
-              chunk.map((a) => a.patientId),
-              chunk.map((a) => a.stage || ''),
-              chunk.map((a) => JSON.stringify(a)),
+              chunk.map((c) => c.row.id),
+              chunk.map((c) => c.row.patientId),
+              chunk.map((c) => c.row.stage || ''),
+              chunk.map((c) => c.json),
             ]
           );
         }
       }
 
-      // Rescues
+      // Rescues (incremental dirty-row upserts)
       const rescues = state.rescues || [];
-      const rescueIds = rescues.map((r) => r.id);
-      if (rescueIds.length === 0) {
-        await client.query('DELETE FROM pscv_rescues');
+      const nextRescueJson = new Map<string, string>();
+      const dirtyRescues: Array<{ row: DatabaseState['rescues'][number]; json: string }> = [];
+      for (const r of rescues) {
+        const json = JSON.stringify(r);
+        nextRescueJson.set(r.id, json);
+        if (!this.hasCommittedSnapshot || this.lastRescueJson.get(r.id) !== json) {
+          dirtyRescues.push({ row: r, json });
+        }
+      }
+      if (rescues.length === 0) {
+        if (!this.hasCommittedSnapshot || this.lastRescueJson.size > 0) {
+          await client.query('DELETE FROM pscv_rescues');
+        }
       } else {
-        await client.query('DELETE FROM pscv_rescues WHERE NOT (id = ANY($1::text[]))', [rescueIds]);
-        for (let i = 0; i < rescues.length; i += 500) {
-          const chunk = rescues.slice(i, i + 500);
+        if (!this.hasCommittedSnapshot) {
+          await client.query('DELETE FROM pscv_rescues WHERE NOT (id = ANY($1::text[]))', [
+            Array.from(nextRescueJson.keys()),
+          ]);
+        } else {
+          const removedRescueIds: string[] = [];
+          for (const prevId of this.lastRescueJson.keys()) {
+            if (!nextRescueJson.has(prevId)) removedRescueIds.push(prevId);
+          }
+          if (removedRescueIds.length > 0) {
+            await client.query('DELETE FROM pscv_rescues WHERE id = ANY($1::text[])', [removedRescueIds]);
+          }
+        }
+        for (let i = 0; i < dirtyRescues.length; i += 500) {
+          const chunk = dirtyRescues.slice(i, i + 500);
           await client.query(
             `
             INSERT INTO pscv_rescues (id, patient_id, status, data, updated_at)
@@ -839,16 +1029,22 @@ export class PostgresStore {
               updated_at = NOW()
             `,
             [
-              chunk.map((r) => r.id),
-              chunk.map((r) => r.patientId),
-              chunk.map((r) => r.status || ''),
-              chunk.map((r) => JSON.stringify(r)),
+              chunk.map((c) => c.row.id),
+              chunk.map((c) => c.row.patientId),
+              chunk.map((c) => c.row.status || ''),
+              chunk.map((c) => c.json),
             ]
           );
         }
       }
 
       await client.query('COMMIT');
+      this.lastMetaJson = nextMetaJson;
+      this.lastPatientJson = nextPatientJson;
+      this.lastNeedJson = nextNeedJson;
+      this.lastApptJson = nextApptJson;
+      this.lastRescueJson = nextRescueJson;
+      this.hasCommittedSnapshot = true;
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;
@@ -858,11 +1054,27 @@ export class PostgresStore {
   }
 
   public enqueueSave(stateSnapshot: DatabaseState): void {
-    const serializedSnapshot = JSON.parse(JSON.stringify(stateSnapshot)) as DatabaseState;
+    this.pendingState = stateSnapshot;
+    if (this.drainScheduled) return;
+    this.drainScheduled = true;
     this.writeChain = this.writeChain
-      .then(() => this.saveStateImmediate(serializedSnapshot))
+      .then(async () => {
+        while (this.pendingState) {
+          const next = this.pendingState;
+          this.pendingState = null;
+          await this.saveStateImmediate(next);
+        }
+      })
       .catch((err) => {
         console.error('[PSCV PostgreSQL] Error persistiendo estado en PostgreSQL:', err?.message || err);
+      })
+      .finally(() => {
+        this.drainScheduled = false;
+        if (this.pendingState) {
+          const again = this.pendingState;
+          this.pendingState = null;
+          this.enqueueSave(again);
+        }
       });
   }
 

@@ -51,6 +51,7 @@ export interface ParsedTarjeteroRecord {
   nutritionalStatus: string;
   hypoglycemiaWarning: string;
   diagnoses: DiagnosisCategory[];
+  isType1Diabetes: boolean;
   cie10Codes: string[];
   vitals: {
     pas: number | null;
@@ -568,6 +569,7 @@ export function parseTarjeteroRow(
   ].filter(Boolean);
 
   const diagSet = new Set<DiagnosisCategory>();
+  const isType1Diabetes = cie10Codes.some((c) => c.trim().toUpperCase().startsWith('E10'));
   cie10Codes.forEach((c) => {
     const mapped = mapCie10Code(c);
     if (mapped) diagSet.add(mapped);
@@ -780,6 +782,51 @@ export function parseTarjeteroRow(
     Boolean(amputationType) ||
     isTruthyFlag(pickCell(rawRow, norm, colMap, 'amputado', ['Paciente Amputado Pie Diabético']));
 
+  const complications = {
+    retinopathy: isTruthyFlag(pickCell(rawRow, norm, colMap, 'retinopatia', ['Retinopatía Diabética'])),
+    iam: isTruthyFlag(pickCell(rawRow, norm, colMap, 'iam', ['Antecedentes de Infarto (IAM)'])),
+    acv:
+      isTruthyFlag(pickCell(rawRow, norm, colMap, 'acvIsq', ['Accidente Cerebro Vascular Isquémico'])) ||
+      isTruthyFlag(pickCell(rawRow, norm, colMap, 'acvHem', ['Accidente Cerebro Vascular Hemorragico'])),
+    icc: isTruthyFlag(pickCell(rawRow, norm, colMap, 'icc', ['Insuficiencia Cardíaca'])),
+    nephropathy: isTruthyFlag(pickCell(rawRow, norm, colMap, 'nefropatia', ['Nefropatía'])),
+    atherosclerotic: isTruthyFlag(
+      pickCell(rawRow, norm, colMap, 'atero', ['Antec. Enf. CardioVascular Aterosclerótica'])
+    ),
+    aortic: isTruthyFlag(pickCell(rawRow, norm, colMap, 'aortica', ['Enfermedad aórtica aterosclerótica'])),
+    carotid: isTruthyFlag(pickCell(rawRow, norm, colMap, 'carotidea', ['Enfermedad carotídea'])),
+    noComplications: isTruthyFlag(pickCell(rawRow, norm, colMap, 'sinComp', ['Sin Complicaciones'])),
+  };
+
+  const footFlags = {
+    activeUlcer: isTruthyFlag(pickCell(rawRow, norm, colMap, 'ulceraPie', ['Ulcera Activa Pie Diabético'])),
+    amputation: amputationFlag,
+    amputationType,
+    neuropathy: isTruthyFlag(pickCell(rawRow, norm, colMap, 'neuropatia', ['Neuropatía Diabética Sensitiva'])),
+    padPulses: isTruthyFlag(pickCell(rawRow, norm, colMap, 'eap', ['Enfermedad Arterial Periférica (pulsos)'])),
+    venousUlcer: isTruthyFlag(pickCell(rawRow, norm, colMap, 'ulceraVenosa', ['Ulcera Venosa Activa'])),
+  };
+
+  if (
+    complications.noComplications &&
+    (complications.retinopathy ||
+      complications.iam ||
+      complications.acv ||
+      complications.icc ||
+      complications.nephropathy ||
+      complications.atherosclerotic ||
+      complications.aortic ||
+      complications.carotid ||
+      footFlags.activeUlcer ||
+      footFlags.amputation ||
+      footFlags.neuropathy ||
+      footFlags.padPulses)
+  ) {
+    dqNotes.push(
+      'Contradicción en Tarjetero: columna "Sin Complicaciones" marcada simultáneamente con complicaciones cardiovasculares/microvasculares activas.'
+    );
+  }
+
   const valid = Boolean(identity.fullName);
   return {
     rowIndex,
@@ -812,33 +859,13 @@ export function parseTarjeteroRow(
     nutritionalStatus,
     hypoglycemiaWarning,
     diagnoses: Array.from(diagSet),
+    isType1Diabetes,
     cie10Codes,
     vitals,
     labs,
     medications,
-    footFlags: {
-      activeUlcer: isTruthyFlag(pickCell(rawRow, norm, colMap, 'ulceraPie', ['Ulcera Activa Pie Diabético'])),
-      amputation: amputationFlag,
-      amputationType,
-      neuropathy: isTruthyFlag(pickCell(rawRow, norm, colMap, 'neuropatia', ['Neuropatía Diabética Sensitiva'])),
-      padPulses: isTruthyFlag(pickCell(rawRow, norm, colMap, 'eap', ['Enfermedad Arterial Periférica (pulsos)'])),
-      venousUlcer: isTruthyFlag(pickCell(rawRow, norm, colMap, 'ulceraVenosa', ['Ulcera Venosa Activa'])),
-    },
-    complications: {
-      retinopathy: isTruthyFlag(pickCell(rawRow, norm, colMap, 'retinopatia', ['Retinopatía Diabética'])),
-      iam: isTruthyFlag(pickCell(rawRow, norm, colMap, 'iam', ['Antecedentes de Infarto (IAM)'])),
-      acv:
-        isTruthyFlag(pickCell(rawRow, norm, colMap, 'acvIsq', ['Accidente Cerebro Vascular Isquémico'])) ||
-        isTruthyFlag(pickCell(rawRow, norm, colMap, 'acvHem', ['Accidente Cerebro Vascular Hemorragico'])),
-      icc: isTruthyFlag(pickCell(rawRow, norm, colMap, 'icc', ['Insuficiencia Cardíaca'])),
-      nephropathy: isTruthyFlag(pickCell(rawRow, norm, colMap, 'nefropatia', ['Nefropatía'])),
-      atherosclerotic: isTruthyFlag(
-        pickCell(rawRow, norm, colMap, 'atero', ['Antec. Enf. CardioVascular Aterosclerótica'])
-      ),
-      aortic: isTruthyFlag(pickCell(rawRow, norm, colMap, 'aortica', ['Enfermedad aórtica aterosclerótica'])),
-      carotid: isTruthyFlag(pickCell(rawRow, norm, colMap, 'carotidea', ['Enfermedad carotídea'])),
-      noComplications: isTruthyFlag(pickCell(rawRow, norm, colMap, 'sinComp', ['Sin Complicaciones'])),
-    },
+    footFlags,
+    complications,
     riskFactors: {
       tabaquismo: isTruthyFlag(pickCell(rawRow, norm, colMap, 'tabaquismo', ['Tabaquismo'])),
       sedentarismo: isTruthyFlag(pickCell(rawRow, norm, colMap, 'sedentarismo', ['Sedentarismo'])),
@@ -1483,6 +1510,8 @@ export interface ParsedEnfermeriaRecord {
   ecgDate: string | null;
   performedHolter: boolean;
   holterDate: string | null;
+  performedDiabeticEducation: boolean;
+  performedVisualTest: boolean;
   procedures: string[];
   dqNotes: string[];
   rawFields: Record<string, string | number | null>;
@@ -1726,6 +1755,8 @@ export function parseEnfermeriaRow(
   let ecgDate: string | null = null;
   let performedHolter = false;
   let holterDate: string | null = null;
+  let performedDiabeticEducation = false;
+  let performedVisualTest = false;
   let hasHomeOxygen = false;
   for (const def of procedureDefs) {
     const val = pickCell(rawRow, norm, colMap, def.key, def.aliases);
@@ -1746,6 +1777,8 @@ export function parseEnfermeriaRow(
         performedHolter = true;
         holterDate = parseFlexibleClinicalDate(val, null) || attentionDate;
       }
+      if (def.key === 'autocuidado') performedDiabeticEducation = true;
+      if (def.key === 'testVisual') performedVisualTest = true;
       if (def.key === 'oxigenoterapiaDomicilio') hasHomeOxygen = true;
     }
   }
@@ -1794,6 +1827,8 @@ export function parseEnfermeriaRow(
     ecgDate,
     performedHolter,
     holterDate,
+    performedDiabeticEducation,
+    performedVisualTest,
     procedures,
     dqNotes,
     rawFields,

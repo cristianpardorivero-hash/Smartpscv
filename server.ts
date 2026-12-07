@@ -142,7 +142,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   if (process.env.NODE_ENV === 'production') {
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self';"
+      "default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self';"
     );
   }
 
@@ -357,7 +357,9 @@ app.post('/api/auth/claim-admin', authLimiter, (req, res) => {
   repo.save();
 
   const meta = getRequestMeta(req);
-  const { token, expiresAt } = sessionManager.issueSession(adminUser);
+  const { token, expiresAt } = sessionManager.issueSession(adminUser, Date.now(), {
+    userAgent: meta.userAgent,
+  });
   repo.appendAudit({
     user: adminUser,
     actionType: 'CLAIM_ADMIN_INICIAL',
@@ -394,15 +396,17 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
     (u) => u.email.toLowerCase() === normIdentifier || u.id.toLowerCase() === normIdentifier
   );
 
-  // P2: Per-account brute-force lockout verification
-  const lockCheckIdentifier = accountLockout.isLocked(normIdentifier);
-  const lockCheckUser = user ? accountLockout.isLocked(user.id) : { locked: false, retryAfterSeconds: 0 };
+  // P0/P2: Composite (account + source IP) brute-force lockout verification (prevents Targeted Account Lockout DoS from external IPs)
+  const lockCheckIdentifier = accountLockout.isLocked(normIdentifier, Date.now(), meta.ipAddress);
+  const lockCheckUser = user
+    ? accountLockout.isLocked(user.id, Date.now(), meta.ipAddress)
+    : { locked: false, retryAfterSeconds: 0 };
   const activeLock = lockCheckIdentifier.locked ? lockCheckIdentifier : lockCheckUser;
   if (activeLock.locked) {
     res.setHeader('Retry-After', String(activeLock.retryAfterSeconds));
     const waitMinutes = Math.max(1, Math.ceil(activeLock.retryAfterSeconds / 60));
     res.status(423).json({
-      error: `Cuenta bloqueada temporalmente tras múltiples intentos fallidos. Reintente en ${waitMinutes} min o solicite restablecimiento al Administrador TI.`,
+      error: `Cuenta bloqueada temporalmente tras múltiples intentos fallidos desde esta dirección IP. Reintente en ${waitMinutes} min o solicite restablecimiento al Administrador TI.`,
     });
     return;
   }
@@ -419,8 +423,10 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
   }
 
   if (!user || !user.isActive || !authenticated) {
-    const failureState = accountLockout.recordFailure(normIdentifier);
-    const userFailureState = user ? accountLockout.recordFailure(user.id) : null;
+    const failureState = accountLockout.recordFailure(normIdentifier, Date.now(), meta.ipAddress);
+    const userFailureState = user
+      ? accountLockout.recordFailure(user.id, Date.now(), meta.ipAddress)
+      : null;
     const lockedNow = failureState.lockedNow || Boolean(userFailureState?.lockedNow);
     const retryAfter = Math.max(failureState.retryAfterSeconds, userFailureState?.retryAfterSeconds ?? 0);
 
@@ -487,13 +493,15 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
     return;
   }
 
-  accountLockout.clear([normIdentifier, user.email, user.id]);
+  accountLockout.clear([normIdentifier, user.email, user.id], meta.ipAddress);
   state.authLockouts = accountLockout.snapshot();
   user.lastLoginAt = new Date().toISOString();
   user.sessionVersion = user.sessionVersion ?? 1;
   repo.save();
 
-  const { token, expiresAt } = sessionManager.issueSession(user);
+  const { token, expiresAt } = sessionManager.issueSession(user, Date.now(), {
+    userAgent: meta.userAgent,
+  });
   repo.appendAudit({
     user,
     actionType: 'LOGIN_EXITOSO',
@@ -537,7 +545,7 @@ app.post('/api/auth/mfa/verify', authLimiter, (req, res) => {
     return;
   }
 
-  const lockState = accountLockout.isLocked(user.id);
+  const lockState = accountLockout.isLocked(user.id, Date.now(), meta.ipAddress);
   if (lockState.locked) {
     res.setHeader('Retry-After', String(lockState.retryAfterSeconds));
     res.status(423).json({ error: 'Cuenta bloqueada temporalmente por intentos fallidos consecutivos.' });
@@ -563,8 +571,8 @@ app.post('/api/auth/mfa/verify', authLimiter, (req, res) => {
   }
 
   if (!verified) {
-    const failure = accountLockout.recordFailure(user.id);
-    accountLockout.recordFailure(challenge.identifier);
+    const failure = accountLockout.recordFailure(user.id, Date.now(), meta.ipAddress);
+    accountLockout.recordFailure(challenge.identifier, Date.now(), meta.ipAddress);
     state.authLockouts = accountLockout.snapshot();
     repo.save();
     repo.appendAudit({
@@ -590,13 +598,15 @@ app.post('/api/auth/mfa/verify', authLimiter, (req, res) => {
   }
 
   mfaChallengeManager.consume(challenge.challengeId);
-  accountLockout.clear([challenge.identifier, user.email, user.id]);
+  accountLockout.clear([challenge.identifier, user.email, user.id], meta.ipAddress);
   state.authLockouts = accountLockout.snapshot();
   user.lastLoginAt = new Date().toISOString();
   user.sessionVersion = user.sessionVersion ?? 1;
   repo.save();
 
-  const { token, expiresAt } = sessionManager.issueSession(user);
+  const { token, expiresAt } = sessionManager.issueSession(user, Date.now(), {
+    userAgent: meta.userAgent,
+  });
   repo.appendAudit({
     user,
     actionType: 'LOGIN_MFA_EXITOSO',
@@ -633,10 +643,13 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-// Middleware: Enforce cryptographic Bearer session verification on every remaining /api/* route
+// Middleware: Enforce cryptographic Bearer session verification (+ client User-Agent binding) on every remaining /api/* route
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   const token = extractBearerToken(req);
-  const verified = sessionManager.verifyToken(token, (uid) => repo.getUserById(uid));
+  const meta = getRequestMeta(req);
+  const verified = sessionManager.verifyToken(token, (uid) => repo.getUserById(uid), Date.now(), {
+    userAgent: meta.userAgent,
+  });
   if (!verified) {
     res.status(401).json({
       error: 'Autenticación requerida o sesión expirada. Inicie sesión nuevamente.',
@@ -851,7 +864,9 @@ app.post('/api/auth/change-password', (req, res) => {
   state.authCredentials[authed.activeUser.id] = hashPassword(parsed.data.newPassword);
   authed.activeUser.sessionVersion = (authed.activeUser.sessionVersion ?? 1) + 1;
   sessionManager.revokeAllForUser(authed.activeUser.id);
-  const { token, expiresAt } = sessionManager.issueSession(authed.activeUser);
+  const { token, expiresAt } = sessionManager.issueSession(authed.activeUser, Date.now(), {
+    userAgent: authed.reqMeta.userAgent,
+  });
   repo.save();
 
   repo.appendAudit({
@@ -924,6 +939,8 @@ const WORKSPACE_REMP_CAPTURED_KEYS = new Set([
   'presion arterial sistolica',
   'presion arterial diastolica',
   'imc',
+  'estado nutricional',
+  'circunferencia de cintura (cms)',
   'resultado-hemoglobina-glicosilada',
   'hba1c',
   'colesterol ldl (mg/dl)',
@@ -951,6 +968,8 @@ const WORKSPACE_REMP_CAPTURED_KEYS = new Set([
   'hipoglicemia (3 episodios en 1 ano)',
   'estatina',
   'insulina',
+  'hipoglicemiantes orales',
+  'otros antihipertensivos',
   'acido acetilsalicilico',
   'enalapril, losartan',
   'usando protocolo hearts.',
@@ -958,8 +977,21 @@ const WORKSPACE_REMP_CAPTURED_KEYS = new Set([
   'vigencia fondo de ojo',
   'ecgestado',
   'fecha ultimo electrocardiograma',
+  'fecha ultimo holter',
   'podologa',
   'estimacion del riesgo de ulceracion del pie en personas con diabetes',
+  // Manual REM-P 2026 v1.1: Equidad, CIE-10, FONASA y Tipo de atención
+  'poblacion migrante',
+  'migrante',
+  'el usuario se considera perteneciente a algun pueblo indigena u originario',
+  'pueblo indigena',
+  'pueblos originarios',
+  'diagnostico 1 (cie10)',
+  'diagnostico 2 (cie10)',
+  'diagnostico 3 (cie10)',
+  'clasificacion beneficiario fonasa',
+  'prevision',
+  'tipo de atencion',
 ]);
 
 function normalizeCapturedKey(key: string): string {
@@ -978,6 +1010,14 @@ const WORKSPACE_REMP_CAPTURED_SUBSTRINGS = [
   'usando protocolo hearts',
   'riesgo de ulceracion del pie',
   'ayuda tecnica de descarga',
+  'pueblo indigena',
+  'pueblos originarios',
+  'poblacion migrante',
+  'diagnostico 1 (cie10)',
+  'diagnostico 2 (cie10)',
+  'diagnostico 3 (cie10)',
+  'beneficiario fonasa',
+  'ultimo holter',
 ];
 
 function isRempCapturedKey(rawKey: string): boolean {
@@ -1005,9 +1045,12 @@ function projectPatientForWorkspace(p: Patient): Patient {
     }
     if (hasAny) slimCaptured = kept;
   }
+  // Preserve lightweight encounter summaries (strip bulky rawPayload) so client-side
+  // REM-P4 (Filas 65–67, 86) and REM-A match server Excel exports 100%.
+  const slimEncounters = (p.encounters || []).map(({ rawPayload: _omit, ...summary }) => summary);
   return {
     ...p,
-    encounters: [],
+    encounters: slimEncounters,
     capturedColumns: slimCaptured,
   };
 }
@@ -2841,6 +2884,7 @@ app.post(
         replaceSynthetic,
         activeUser: authed.activeUser,
         recomputePatientAndNeeds: (patient) => repo.recomputePatientAndNeeds(patient),
+        recomputePatientsBatchAndNeeds: (patients) => repo.recomputePatientsBatchAndNeeds(patients),
       });
 
       repo.save();
@@ -3385,6 +3429,160 @@ app.post(
   }
 );
 
+const ROLE_CODE_VALUES = [
+  'ADMIN_INSTITUCIONAL',
+  'DIRECCION',
+  'REFERENTE_PSCV',
+  'MEDICO',
+  'ENFERMERIA',
+  'NUTRICIONISTA',
+  'PODOLOGIA',
+  'QUIMICO_FARMACEUTICO',
+  'PROFESIONAL_ECICEP',
+  'SOME',
+  'ESTADISTICA',
+  'AUDITOR',
+  'CONSULTA_AUTORIZADA',
+] as const;
+
+const userCreateSchema = z.object({
+  fullName: z.string().trim().min(3, 'Ingrese el nombre completo (mín. 3 caracteres).').max(120),
+  email: z.string().trim().email('Ingrese un correo institucional válido.').max(160),
+  roleCode: z.enum(ROLE_CODE_VALUES),
+  institutionId: z.string().trim().min(1, 'Seleccione un establecimiento.').max(80),
+  sectorId: z.string().trim().max(80).nullable().optional(),
+  password: z.string().min(8, 'La contraseña debe tener entre 8 y 128 caracteres.').max(128),
+  isActive: z.boolean().optional(),
+});
+
+app.post(
+  '/api/users',
+  requirePerm((r) => r.canManageUsers),
+  (req, res) => {
+    const parsed = userCreateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]?.message || 'Datos de creación de usuario inválidos.';
+      res.status(400).json({ error: firstIssue });
+      return;
+    }
+
+    const policyCheck = validatePasswordPolicy(parsed.data.password);
+    if (!policyCheck.ok) {
+      res.status(400).json({ error: policyCheck.error });
+      return;
+    }
+
+    const authed = req as unknown as AuthedRequest;
+    const state = repo.getState();
+
+    const institution = state.institutions.find((inst) => inst.id === parsed.data.institutionId);
+    if (!institution) {
+      res.status(400).json({ error: 'El establecimiento seleccionado no existe.' });
+      return;
+    }
+
+    if (!canAccessInstitution(authed.activeUser, institution.id)) {
+      res.status(403).json({
+        error: 'Acceso denegado: no puede crear usuarios en un establecimiento fuera de su alcance.',
+      });
+      return;
+    }
+
+    const normalizedSectorId =
+      parsed.data.sectorId && parsed.data.sectorId.trim().length > 0
+        ? parsed.data.sectorId.trim()
+        : null;
+    if (normalizedSectorId) {
+      const sector = state.sectors.find(
+        (s) => s.id === normalizedSectorId && s.institutionId === institution.id
+      );
+      if (!sector) {
+        res.status(400).json({
+          error: 'El sector territorial seleccionado no pertenece al establecimiento indicado.',
+        });
+        return;
+      }
+    }
+
+    if (authed.activeUser.sectorId && normalizedSectorId !== authed.activeUser.sectorId) {
+      res.status(403).json({
+        error: 'Acceso denegado: su cuenta solo puede crear usuarios dentro de su sector territorial asignado.',
+      });
+      return;
+    }
+
+    // P0: Prevent horizontal/vertical privilege escalation into network-wide scope
+    const wouldGrantNetworkScope = hasNetworkScope({
+      roleCode: parsed.data.roleCode,
+      sectorId: normalizedSectorId,
+    });
+    if (wouldGrantNetworkScope && !hasNetworkScope(authed.activeUser)) {
+      res.status(403).json({
+        error:
+          'Acceso denegado: un administrador con alcance acotado no puede crear usuarios con visibilidad global de red sin sector asignado.',
+      });
+      return;
+    }
+    if (
+      parsed.data.roleCode === 'ADMIN_INSTITUCIONAL' &&
+      authed.activeUser.roleCode !== 'ADMIN_INSTITUCIONAL'
+    ) {
+      res.status(403).json({
+        error: 'Solo un Administrador Institucional puede crear otras cuentas con rol Administrador Institucional.',
+      });
+      return;
+    }
+
+    const normalizedEmail = parsed.data.email.trim().toLowerCase();
+    const duplicate = state.users.find((u) => u.email.trim().toLowerCase() === normalizedEmail);
+    if (duplicate) {
+      res.status(409).json({
+        error: 'Ya existe una cuenta registrada con ese correo institucional.',
+      });
+      return;
+    }
+
+    const newUser: UserAccount = {
+      id: `usr-${crypto.randomUUID().slice(0, 8)}`,
+      institutionId: institution.id,
+      roleCode: parsed.data.roleCode,
+      sectorId: normalizedSectorId,
+      fullName: parsed.data.fullName.trim(),
+      email: normalizedEmail,
+      isActive: parsed.data.isActive ?? true,
+      mfaEnabled: false,
+      lastLoginAt: '',
+      sessionVersion: 1,
+    };
+
+    state.users.push(newUser);
+    state.authCredentials = state.authCredentials || {};
+    state.authCredentials[newUser.id] = hashPassword(parsed.data.password);
+    repo.save();
+
+    repo.appendAudit({
+      user: authed.activeUser,
+      actionType: 'CREACION_USUARIO',
+      entityType: 'UserAccount',
+      entityId: newUser.id,
+      previousState: null,
+      newState: {
+        id: newUser.id,
+        fullName: newUser.fullName,
+        email: newUser.email,
+        roleCode: newUser.roleCode,
+        institutionId: newUser.institutionId,
+        sectorId: newUser.sectorId,
+        isActive: newUser.isActive,
+      },
+      reason: `Creación administrativa de cuenta institucional (${ROLES_CATALOG[newUser.roleCode].name})`,
+      ...authed.reqMeta,
+    });
+
+    res.status(201).json({ user: newUser });
+  }
+);
+
 const userPatchSchema = z.object({
   isActive: z.boolean().optional(),
   mfaEnabled: z.boolean().optional(),
@@ -3447,7 +3645,26 @@ app.patch(
     } else if (typeof parsed.data.mfaEnabled === 'boolean') {
       targetUser.mfaEnabled = parsed.data.mfaEnabled;
     }
-    if (parsed.data.sectorId !== undefined) targetUser.sectorId = parsed.data.sectorId;
+    if (parsed.data.sectorId !== undefined) {
+      if (authed.activeUser.sectorId && parsed.data.sectorId !== authed.activeUser.sectorId) {
+        res.status(403).json({
+          error: 'Acceso denegado: no puede reasignar un usuario fuera de su propio sector territorial.',
+        });
+        return;
+      }
+      const wouldEscalateToNetwork = hasNetworkScope({
+        roleCode: targetUser.roleCode,
+        sectorId: parsed.data.sectorId,
+      });
+      if (wouldEscalateToNetwork && !hasNetworkScope(authed.activeUser)) {
+        res.status(403).json({
+          error:
+            'Acceso denegado: no puede eliminar la restricción de sector para otorgar visibilidad de red superior a su propio alcance.',
+        });
+        return;
+      }
+      targetUser.sectorId = parsed.data.sectorId;
+    }
     repo.save();
     repo.appendAudit({
       user: authed.activeUser,
@@ -4279,8 +4496,18 @@ app.patch(
 app.post('/api/notifications/read', (req, res) => {
   const authed = req as unknown as AuthedRequest;
   const state = repo.getState();
+  const canClearSecurityAlerts =
+    authed.roleDef.canViewAudit ||
+    authed.roleDef.canManageUsers ||
+    authed.activeUser.roleCode === 'ADMIN_INSTITUCIONAL' ||
+    authed.activeUser.roleCode === 'AUDITOR';
   let updated = 0;
   state.notifications.forEach((n) => {
+    const isSecurityAlert =
+      n.id.startsWith('sec-') || n.id.startsWith('notif-audit-') || n.targetModule === 'auditoria';
+    if (isSecurityAlert && !canClearSecurityAlerts) {
+      return;
+    }
     if (!n.isRead) {
       n.isRead = true;
       updated++;
@@ -4293,7 +4520,7 @@ app.post('/api/notifications/read', (req, res) => {
       actionType: 'LECTURA_NOTIFICACIONES',
       entityType: 'Notification',
       entityId: 'inbox',
-      newState: { markedReadCount: updated },
+      newState: { markedReadCount: updated, includedSecurityAlerts: canClearSecurityAlerts },
       reason: 'Marcación de notificaciones institucionales como leídas',
       ...authed.reqMeta,
     });

@@ -99,5 +99,18 @@ describe('P0 Authentication, Scrypt Password Hashing & Signed Bearer Sessions', 
     expect(manager.verifyToken(issued4.token, () => activeUser, t0 + 1000)).not.toBeNull();
     expect(manager.revokeToken(issued4.token)).toBe(true);
     expect(manager.verifyToken(issued4.token, () => activeUser, t0 + 2000)).toBeNull();
+
+    // Client User-Agent fingerprint binding rejects stolen token replayed from different browser agent
+    const bound = manager.issueSession(activeUser, t0, { userAgent: 'Mozilla/5.0 (Hospital-Workstation-1)' });
+    expect(
+      manager.verifyToken(bound.token, () => activeUser, t0 + 1000, {
+        userAgent: 'Mozilla/5.0 (Hospital-Workstation-1)',
+      })
+    ).not.toBeNull();
+    expect(
+      manager.verifyToken(bound.token, () => activeUser, t0 + 1000, {
+        userAgent: 'curl/8.4.0-attacker',
+      })
+    ).toBeNull();
   });
 });

@@ -2,10 +2,16 @@ import crypto from 'crypto';
 import {
   canImportCreatePatients,
   canImportReplaceCohort,
-  findPatientByNominalIdentity,
+  createNominalPatientIndex,
 } from '../shared/importPolicy';
 import { canAccessInstitution, canAccessPatient, hasNetworkScope } from '../shared/accessScope';
-import { addDaysIso, computeCkdEpi2021, computeExamValidity, evaluateLabClinicalStatus } from '../shared/rulesEngine';
+import {
+  addDaysIso,
+  auditPatientDataQuality,
+  computeCkdEpi2021,
+  computeExamValidity,
+  evaluateLabClinicalStatus,
+} from '../shared/rulesEngine';
 import { filterMinimizedRawFields } from '../shared/security';
 import {
   extractRutBody,
@@ -47,6 +53,7 @@ export interface ExecuteNominalImportParams {
   replaceSynthetic?: boolean;
   activeUser: UserAccount;
   recomputePatientAndNeeds: (patient: Patient) => void;
+  recomputePatientsBatchAndNeeds?: (patients: Patient[]) => void;
 }
 
 export interface ExecuteNominalImportResult {
@@ -70,6 +77,7 @@ export function executeNominalImport({
   replaceSynthetic,
   activeUser,
   recomputePatientAndNeeds,
+  recomputePatientsBatchAndNeeds,
 }: ExecuteNominalImportParams): ExecuteNominalImportResult {
   if (replaceSynthetic && !canImportReplaceCohort(importType)) {
     throw new ImportPolicyError(
@@ -143,6 +151,56 @@ export function executeNominalImport({
   }
 
   const accessiblePatients = state.patients.filter((p) => canAccessPatient(activeUser, p));
+  const patientIndex = createNominalPatientIndex(accessiblePatients);
+  const touchedPatients = new Set<Patient>();
+  const touchedPatientsWithAudit = new Set<Patient>();
+
+  const openDqKeys = new Set<string>();
+  const openDqTypeKeys = new Set<string>();
+  for (const dq of state.dataQualityIssues) {
+    if (dq.status !== 'Resuelto') {
+      openDqKeys.add(`${dq.patientId}|${dq.issueType}|${dq.description}`);
+      openDqTypeKeys.add(`${dq.patientId}|${dq.issueType}`);
+    }
+  }
+
+  const pushUniqueOpenDq = (
+    patient: Patient,
+    issueType: DatabaseState['dataQualityIssues'][number]['issueType'],
+    severity: DatabaseState['dataQualityIssues'][number]['severity'],
+    description: string,
+    observation: string,
+    matchByTypeOnly = false
+  ) => {
+    const typeKey = `${patient.id}|${issueType}`;
+    const fullKey = `${typeKey}|${description}`;
+    if (matchByTypeOnly ? openDqTypeKeys.has(typeKey) : openDqKeys.has(fullKey)) {
+      return;
+    }
+    openDqTypeKeys.add(typeKey);
+    openDqKeys.add(fullKey);
+    state.dataQualityIssues.unshift({
+      id: `dq-${crypto.randomUUID().slice(0, 8)}`,
+      patientId: patient.id,
+      patientName: patient.fullName,
+      issueType,
+      severity,
+      description,
+      status: 'Abierto',
+      observation,
+      detectedAt: state.defaultCutDate,
+    });
+  };
+
+  const buildSectorLookup = (instId: string) => {
+    const map = new Map<string, (typeof state.sectors)[number]>();
+    for (const s of state.sectors) {
+      if (s.institutionId === instId) {
+        map.set(normalizeHeader(s.name), s);
+      }
+    }
+    return map;
+  };
 
   // P2: Enforce Ley 21.719 minimization policy on raw captured Excel columns
   const minimizeSensitive = state.privacyPolicy?.minimizeSensitiveExcelColumns ?? true;
@@ -164,9 +222,23 @@ export function executeNominalImport({
     }
   };
 
+  const recordAutomaticDqAudits = (patient: Patient, sourceFile: string) => {
+    const audits = auditPatientDataQuality(patient);
+    for (const audit of audits) {
+      pushUniqueOpenDq(
+        patient,
+        audit.issueType,
+        audit.severity,
+        audit.description,
+        `Auditoría normativa automática (${sourceFile})`,
+        false
+      );
+    }
+  };
+
   if (canImportCreatePatients(importType)) {
     // ÚNICA vía autorizada para crear pacientes nominales bajo control: Tarjetero Cardiovascular
-    const instSectors = state.sectors.filter((s) => s.institutionId === targetInstId);
+    const sectorLookup = buildSectorLookup(targetInstId);
 
     for (const raw of rows) {
       const rec = raw as ParsedTarjeteroRecord;
@@ -176,15 +248,13 @@ export function executeNominalImport({
       }
 
       const pseudoEhrId = toPseudoEhr(rec.rutBody);
-      let patient = findPatientByNominalIdentity(accessiblePatients, {
+      let patient = patientIndex.find({
         rutBody: rec.rutBody,
         pseudonymizedEhrId: pseudoEhrId,
         fullName: rec.fullName,
       });
 
-      const matchedSector = instSectors.find(
-        (s) => normalizeHeader(s.name) === normalizeHeader(rec.sectorName)
-      );
+      const matchedSector = rec.sectorName ? sectorLookup.get(normalizeHeader(rec.sectorName)) : undefined;
 
       if (!patient) {
         const newId = `pat-${crypto.randomUUID().slice(0, 8)}`;
@@ -330,6 +400,9 @@ export function executeNominalImport({
           smoking: rec.riskFactors.tabaquismo || undefined,
           sedentary: rec.riskFactors.sedentarismo || undefined,
           venousUlcerActive: rec.footFlags.venousUlcer || undefined,
+          isType1Diabetes: rec.isType1Diabetes || undefined,
+          amputationType: rec.footFlags.amputationType || undefined,
+          lastAttentionType: rec.attentionType || undefined,
           isMissedFollowUp: false,
           daysSinceLastControl: 0,
         };
@@ -337,6 +410,7 @@ export function executeNominalImport({
         patient.cvRiskHistory = [patient.cvRisk];
         state.patients.unshift(patient);
         accessiblePatients.unshift(patient);
+        patientIndex.add(patient);
         insertedCount++;
       } else {
         if (patient.processingBlocked) {
@@ -365,6 +439,9 @@ export function executeNominalImport({
         if (rec.riskFactors.tabaquismo) patient.smoking = true;
         if (rec.riskFactors.sedentarismo) patient.sedentary = true;
         if (rec.footFlags.venousUlcer) patient.venousUlcerActive = true;
+        if (rec.isType1Diabetes) patient.isType1Diabetes = true;
+        if (rec.footFlags.amputationType) patient.amputationType = rec.footFlags.amputationType;
+        if (rec.attentionType) patient.lastAttentionType = rec.attentionType;
         if (rec.retinalStatus && !patient.retinal) {
           patient.retinal = {
             id: `ret-${patient.id}`,
@@ -533,55 +610,30 @@ export function executeNominalImport({
       );
 
       if (patient.sectorName === 'Sin sector') {
-        const sectorNote = rec.dqNotes.find((n) => n.toLowerCase().includes('sector')) || 'Registro sin sector territorial asignado.';
-        const existsDq = state.dataQualityIssues.some(
-          (dq) => dq.patientId === patient!.id && dq.issueType === 'Sin sector asignado' && dq.status !== 'Resuelto'
-        );
-        if (!existsDq) {
-          state.dataQualityIssues.unshift({
-            id: `dq-${crypto.randomUUID().slice(0, 8)}`,
-            patientId: patient.id,
-            patientName: patient.fullName,
-            issueType: 'Sin sector asignado',
-            severity: 'Media',
-            description: sectorNote,
-            status: 'Abierto',
-            observation: `Detectado en carga ${filename}`,
-            detectedAt: state.defaultCutDate,
-          });
-        }
+        const sectorNote =
+          rec.dqNotes.find((n) => n.toLowerCase().includes('sector')) || 'Registro sin sector territorial asignado.';
+        pushUniqueOpenDq(patient, 'Sin sector asignado', 'Media', sectorNote, `Detectado en carga ${filename}`, true);
       }
 
       const clinicalDiscrepancies = rec.dqNotes.filter((n) => !n.toLowerCase().includes('sector'));
       if (clinicalDiscrepancies.length > 0) {
         const desc = clinicalDiscrepancies.join(' · ');
-        const existsClinicalDq = state.dataQualityIssues.some(
-          (dq) =>
-            dq.patientId === patient!.id &&
-            dq.issueType === 'Evaluación pendiente de validación' &&
-            dq.description === desc &&
-            dq.status !== 'Resuelto'
+        pushUniqueOpenDq(
+          patient,
+          'Evaluación pendiente de validación',
+          desc.includes('ERC') ? 'Alta' : 'Media',
+          desc,
+          `Consistencia MINSAL detectada en ${filename}`,
+          false
         );
-        if (!existsClinicalDq) {
-          state.dataQualityIssues.unshift({
-            id: `dq-${crypto.randomUUID().slice(0, 8)}`,
-            patientId: patient.id,
-            patientName: patient.fullName,
-            issueType: 'Evaluación pendiente de validación',
-            severity: desc.includes('ERC') ? 'Alta' : 'Media',
-            description: desc,
-            status: 'Abierto',
-            observation: `Consistencia MINSAL detectada en ${filename}`,
-            detectedAt: state.defaultCutDate,
-          });
-        }
       }
 
-      recomputePatientAndNeeds(patient);
+      touchedPatients.add(patient);
+      touchedPatientsWithAudit.add(patient);
     }
   } else if (importType === 'Evaluación Pie Diabético') {
-    const targetInstId = institutionId && institutionId !== 'ALL' ? institutionId : 'inst-curepto';
-    const instSectors = state.sectors.filter((s) => s.institutionId === targetInstId);
+    const instId = institutionId && institutionId !== 'ALL' ? institutionId : 'inst-curepto';
+    const sectorLookup = buildSectorLookup(instId);
 
     for (const raw of rows) {
       const rec = raw as ParsedPieDiabeticoRecord;
@@ -590,7 +642,7 @@ export function executeNominalImport({
         continue;
       }
 
-      const patient = findPatientByNominalIdentity(accessiblePatients, {
+      const patient = patientIndex.find({
         rutBody: rec.rutBody,
         pseudonymizedEhrId: toPseudoEhr(rec.rutBody),
         fullName: rec.fullName,
@@ -606,9 +658,7 @@ export function executeNominalImport({
         continue;
       }
 
-      const matchedSector = instSectors.find(
-        (s) => normalizeHeader(s.name) === normalizeHeader(rec.sectorName)
-      );
+      const matchedSector = rec.sectorName ? sectorLookup.get(normalizeHeader(rec.sectorName)) : undefined;
 
       if (rec.sectorName && rec.sectorName !== 'Sin sector' && patient.sectorName === 'Sin sector') {
         patient.sectorId = matchedSector?.id || patient.sectorId;
@@ -690,52 +740,34 @@ export function executeNominalImport({
       mergeCapturedColumns(patient, rec.rawFields, filename, rec.attentionDate || state.defaultCutDate);
 
       if (patient.sectorName === 'Sin sector') {
-        const existsSectorDq = state.dataQualityIssues.some(
-          (dq) => dq.patientId === patient.id && dq.issueType === 'Sin sector asignado' && dq.status !== 'Resuelto'
+        pushUniqueOpenDq(
+          patient,
+          'Sin sector asignado',
+          'Media',
+          'Registro de Pie Diabético sin sector territorial asignado.',
+          `Detectado en carga ${filename}`,
+          true
         );
-        if (!existsSectorDq) {
-          state.dataQualityIssues.unshift({
-            id: `dq-${crypto.randomUUID().slice(0, 8)}`,
-            patientId: patient.id,
-            patientName: patient.fullName,
-            issueType: 'Sin sector asignado',
-            severity: 'Media',
-            description: 'Registro de Pie Diabético sin sector territorial asignado.',
-            status: 'Abierto',
-            observation: `Detectado en carga ${filename}`,
-            detectedAt: state.defaultCutDate,
-          });
-        }
       }
 
       const footDiscrepancy = rec.dqNotes.find((n) => n.includes('Discrepancia en pauta Pie Diabético'));
       if (footDiscrepancy) {
-        const existsFootDq = state.dataQualityIssues.some(
-          (dq) =>
-            dq.patientId === patient.id &&
-            dq.issueType === 'Evaluación pendiente de validación' &&
-            dq.status !== 'Resuelto'
+        pushUniqueOpenDq(
+          patient,
+          'Evaluación pendiente de validación',
+          'Alta',
+          footDiscrepancy,
+          `Detectado en carga ${filename}`,
+          true
         );
-        if (!existsFootDq) {
-          state.dataQualityIssues.unshift({
-            id: `dq-${crypto.randomUUID().slice(0, 8)}`,
-            patientId: patient.id,
-            patientName: patient.fullName,
-            issueType: 'Evaluación pendiente de validación',
-            severity: 'Alta',
-            description: footDiscrepancy,
-            status: 'Abierto',
-            observation: `Detectado en carga ${filename}`,
-            detectedAt: state.defaultCutDate,
-          });
-        }
       }
 
-      recomputePatientAndNeeds(patient);
+      touchedPatients.add(patient);
+      touchedPatientsWithAudit.add(patient);
     }
   } else if (importType === 'Procedimientos de Podología') {
-    const targetInstId = institutionId && institutionId !== 'ALL' ? institutionId : 'inst-curepto';
-    const instSectors = state.sectors.filter((s) => s.institutionId === targetInstId);
+    const instId = institutionId && institutionId !== 'ALL' ? institutionId : 'inst-curepto';
+    const sectorLookup = buildSectorLookup(instId);
 
     for (const raw of rows) {
       const rec = raw as ParsedPodologiaRecord;
@@ -744,7 +776,7 @@ export function executeNominalImport({
         continue;
       }
 
-      const patient = findPatientByNominalIdentity(accessiblePatients, {
+      const patient = patientIndex.find({
         rutBody: rec.rutBody,
         pseudonymizedEhrId: toPseudoEhr(rec.rutBody),
         fullName: rec.fullName,
@@ -760,9 +792,7 @@ export function executeNominalImport({
         continue;
       }
 
-      const matchedSector = instSectors.find(
-        (s) => normalizeHeader(s.name) === normalizeHeader(rec.sectorName)
-      );
+      const matchedSector = rec.sectorName ? sectorLookup.get(normalizeHeader(rec.sectorName)) : undefined;
 
       if (rec.sectorName && rec.sectorName !== 'Sin sector' && patient.sectorName === 'Sin sector') {
         patient.sectorId = matchedSector?.id || patient.sectorId;
@@ -842,12 +872,13 @@ export function executeNominalImport({
       }
 
       mergeCapturedColumns(patient, rec.rawFields, filename, rec.attentionDate || state.defaultCutDate);
-      recomputePatientAndNeeds(patient);
+      touchedPatients.add(patient);
+      touchedPatientsWithAudit.add(patient);
       updatedCount++;
     }
   } else if (importType === 'Procedimientos de Enfermería') {
-    const targetInstId = institutionId && institutionId !== 'ALL' ? institutionId : 'inst-curepto';
-    const instSectors = state.sectors.filter((s) => s.institutionId === targetInstId);
+    const instId = institutionId && institutionId !== 'ALL' ? institutionId : 'inst-curepto';
+    const sectorLookup = buildSectorLookup(instId);
 
     for (const raw of rows) {
       const rec = raw as ParsedEnfermeriaRecord;
@@ -856,7 +887,7 @@ export function executeNominalImport({
         continue;
       }
 
-      const patient = findPatientByNominalIdentity(accessiblePatients, {
+      const patient = patientIndex.find({
         rutBody: rec.rutBody,
         pseudonymizedEhrId: toPseudoEhr(rec.rutBody),
         fullName: rec.fullName,
@@ -872,9 +903,7 @@ export function executeNominalImport({
         continue;
       }
 
-      const matchedSector = instSectors.find(
-        (s) => normalizeHeader(s.name) === normalizeHeader(rec.sectorName)
-      );
+      const matchedSector = rec.sectorName ? sectorLookup.get(normalizeHeader(rec.sectorName)) : undefined;
 
       if (rec.sectorName && rec.sectorName !== 'Sin sector' && patient.sectorName === 'Sin sector') {
         patient.sectorId = matchedSector?.id || patient.sectorId;
@@ -910,6 +939,13 @@ export function executeNominalImport({
       const holterAt = rec.holterDate || rec.attentionDate;
       if (rec.performedHolter && (!patient.holterLastAt || holterAt >= patient.holterLastAt)) {
         patient.holterLastAt = holterAt;
+      }
+      // Si realizó Autocuidado Paciente Diabético o Test Visual, persistir última fecha vigente
+      if (rec.performedDiabeticEducation && (!patient.diabeticEducationLastAt || rec.attentionDate >= patient.diabeticEducationLastAt)) {
+        patient.diabeticEducationLastAt = rec.attentionDate;
+      }
+      if (rec.performedVisualTest && (!patient.visualTestLastAt || rec.attentionDate >= patient.visualTestLastAt)) {
+        patient.visualTestLastAt = rec.attentionDate;
       }
 
       // Contexto ECICEP Paliativo / Domiciliario y úlcera venosa desde Enfermería
@@ -990,7 +1026,8 @@ export function executeNominalImport({
       }
 
       mergeCapturedColumns(patient, rec.rawFields, filename, rec.attentionDate || state.defaultCutDate);
-      recomputePatientAndNeeds(patient);
+      touchedPatients.add(patient);
+      touchedPatientsWithAudit.add(patient);
       updatedCount++;
     }
   } else {
@@ -1008,7 +1045,7 @@ export function executeNominalImport({
         continue;
       }
 
-      const patient = findPatientByNominalIdentity(accessiblePatients, {
+      const patient = patientIndex.find({
         id: targetId,
         rutBody: targetRutBody,
         pseudonymizedEhrId: toPseudoEhr(targetRutBody),
@@ -1048,7 +1085,7 @@ export function executeNominalImport({
           filename,
           String(row.sampledAt || state.defaultCutDate).slice(0, 10)
         );
-        recomputePatientAndNeeds(patient);
+        touchedPatients.add(patient);
         insertedCount++;
       } else if (importType === 'Atenciones longitudinales') {
         const encDate = String(row.encounterDate || state.defaultCutDate);
@@ -1145,7 +1182,7 @@ export function executeNominalImport({
           filename,
           dispensedIso
         );
-        recomputePatientAndNeeds(patient);
+        touchedPatients.add(patient);
       } else {
         // Pacientes, Diagnósticos, Agenda, Prestaciones o cualquier futuro tipo de archivo:
         // solo enriquece datos complementarios de pacientes ya registrados en el Tarjetero.
@@ -1158,9 +1195,23 @@ export function executeNominalImport({
           filename,
           state.defaultCutDate
         );
-        recomputePatientAndNeeds(patient);
+        touchedPatients.add(patient);
         updatedCount++;
       }
+    }
+  }
+
+  if (touchedPatients.size > 0) {
+    const touchedList = Array.from(touchedPatients);
+    if (recomputePatientsBatchAndNeeds) {
+      recomputePatientsBatchAndNeeds(touchedList);
+    } else {
+      for (const p of touchedList) {
+        recomputePatientAndNeeds(p);
+      }
+    }
+    for (const p of touchedPatientsWithAudit) {
+      recordAutomaticDqAudits(p, filename);
     }
   }
 

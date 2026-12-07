@@ -144,7 +144,28 @@ describe('PostgreSQL connection configuration resolver', () => {
     expect(jdbcBuilt.info.poolConfig.ssl).toEqual({ rejectUnauthorized: false });
 
     const timeoutMsg = formatPostgresConnectionError({ code: 'ETIMEDOUT' }, '10.4.93.170:5432/postgres');
-    expect(timeoutMsg).toContain('intranet hospitalaria');
+    const refusedMsg = formatPostgresConnectionError({ code: 'ECONNREFUSED' }, '10.4.93.170:5432/postgres');
+    expect(timeoutMsg).toContain('red institucional');
+    expect(timeoutMsg).toBe(refusedMsg);
+
+    // Anti-SSRF: block cloud metadata and link-local hosts
+    expect(() =>
+      buildPostgresConfigFromInput({
+        connectBy: 'host',
+        host: '169.254.169.254',
+        port: 80,
+        database: 'pscv',
+        username: 'postgres',
+        password: 'pwd',
+      })
+    ).toThrow(/anti-SSRF/i);
+
+    expect(() =>
+      buildPostgresConfigFromInput({
+        connectBy: 'url',
+        url: 'postgresql://postgres:pwd@metadata.google.internal:5432/pscv',
+      })
+    ).toThrow(/anti-SSRF/i);
   });
 
   it('validates PostgreSQL database identifiers safely before CREATE DATABASE', () => {

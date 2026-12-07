@@ -22,7 +22,7 @@ export function Surface({
 }) {
   return (
     <div
-      className={`bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${className}`}
+      className={`bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl ${className}`}
     >
       {children}
     </div>
@@ -40,7 +40,7 @@ export function StatusIndicator({
 }) {
   const styles: Record<SemanticTone, { text: string; icon: React.ReactNode }> = {
     success: {
-      text: 'text-indigo-700 dark:text-indigo-400',
+      text: 'text-emerald-700 dark:text-emerald-400',
       icon: <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
     },
     warning: {
@@ -52,7 +52,7 @@ export function StatusIndicator({
       icon: <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
     },
     info: {
-      text: 'text-rose-700 dark:text-rose-400',
+      text: 'text-indigo-700 dark:text-indigo-400',
       icon: <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
     },
     neutral: {
@@ -70,19 +70,19 @@ export function StatusIndicator({
   );
 }
 
-const TICK_COLORS: Record<SemanticTone, string> = {
-  success: 'bg-rose-500 dark:bg-rose-400',
+const PROGRESS_BAR_COLORS: Record<SemanticTone, string> = {
+  success: 'bg-emerald-600 dark:bg-emerald-400',
   warning: 'bg-amber-500 dark:bg-amber-400',
-  danger: 'bg-rose-500 dark:bg-rose-400',
+  danger: 'bg-rose-600 dark:bg-rose-500',
   info: 'bg-indigo-600 dark:bg-indigo-400',
   neutral: 'bg-slate-400 dark:bg-slate-500',
 };
 
 const ICON_BADGE_STYLES: Record<SemanticTone, string> = {
-  success: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-400',
-  warning: 'bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400',
-  danger: 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400',
-  info: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-400',
+  success: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400',
+  warning: 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400',
+  danger: 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400',
+  info: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-400',
   neutral: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
 };
 
@@ -112,24 +112,19 @@ export function KpiCard({
   onClick?: () => void;
 }) {
   const Tag = onClick ? 'button' : 'div';
-  const totalTicks = 24;
   const numericPct =
     progressPct !== undefined
-      ? progressPct
+      ? Math.max(0, Math.min(100, progressPct))
       : value.endsWith('%')
       ? Math.max(0, Math.min(100, parseFloat(value)))
       : undefined;
-  const activeTicks =
-    numericPct !== undefined && !Number.isNaN(numericPct)
-      ? Math.max(1, Math.round((numericPct / 100) * totalTicks))
-      : 0;
 
   return (
     <Tag
       {...(onClick ? { type: 'button' as const, onClick } : {})}
-      className={`text-left w-full bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all ${
+      className={`text-left w-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 transition-all duration-150 ${
         onClick
-          ? 'hover:border-rose-600/50 dark:hover:border-rose-500/50 hover:shadow-sm group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500'
+          ? 'hover:border-indigo-400/70 dark:hover:border-indigo-500/60 hover:bg-slate-50/40 dark:hover:bg-slate-800/40 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer'
           : ''
       }`}
     >
@@ -137,20 +132,20 @@ export function KpiCard({
         <div className="flex items-center gap-2 min-w-0">
           {icon && (
             <span
-              className={`w-6 h-6 rounded-lg inline-flex items-center justify-center shrink-0 ${ICON_BADGE_STYLES[tone]}`}
+              className={`w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 ${ICON_BADGE_STYLES[tone]}`}
             >
               {icon}
             </span>
           )}
-          <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">{title}</span>
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">{title}</span>
         </div>
         {onClick && (
-          <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-rose-700 dark:group-hover:text-rose-400 shrink-0" />
+          <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0" />
         )}
       </div>
 
-      <div className="mt-2.5 flex items-baseline gap-2">
-        <span className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 tabular-nums font-display">
+      <div className="mt-3 flex items-baseline gap-2">
+        <span className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-50 tabular-nums font-display">
           {value}
         </span>
         {subValue && (
@@ -163,32 +158,26 @@ export function KpiCard({
       <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
         {deltaLabel ? (
           <span className="inline-flex items-center gap-1 truncate">
-            {positiveDelta === true && <ArrowUpRight className="w-3 h-3 text-indigo-600 shrink-0" />}
-            {positiveDelta === false && <ArrowDownRight className="w-3 h-3 text-rose-600 shrink-0" />}
+            {positiveDelta === true && <ArrowUpRight className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+            {positiveDelta === false && <ArrowDownRight className="w-3 h-3 text-rose-600 dark:text-rose-400 shrink-0" />}
             <span className="truncate">{deltaLabel}</span>
           </span>
         ) : (
           <StatusIndicator tone={tone} label={statusLabel} />
         )}
-        {rightMeta && <span className="tabular-nums shrink-0">{rightMeta}</span>}
+        {rightMeta && <span className="font-mono tabular-nums shrink-0">{rightMeta}</span>}
       </div>
 
-      {numericPct !== undefined ? (
-        <div className="mt-3 flex items-center gap-[3px]" aria-hidden="true">
-          {Array.from({ length: totalTicks }).map((_, idx) => (
-            <span
-              key={idx}
-              className={`h-3 flex-1 rounded-[2px] transition-colors ${
-                idx < activeTicks
-                  ? TICK_COLORS[tone]
-                  : 'bg-slate-200/80 dark:bg-slate-800'
-              }`}
-            />
-          ))}
+      {numericPct !== undefined && !Number.isNaN(numericPct) ? (
+        <div className="mt-3 h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden" aria-hidden="true">
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${PROGRESS_BAR_COLORS[tone]}`}
+            style={{ width: `${Math.max(numericPct > 0 ? 3 : 0, numericPct)}%` }}
+          />
         </div>
       ) : (
         deltaLabel && (
-          <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/70">
+          <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
             <StatusIndicator tone={tone} label={statusLabel} />
           </div>
         )
@@ -542,11 +531,11 @@ export function SummaryStatCard({
   return (
     <Tag
       {...(onClick ? { type: 'button' as const, onClick } : {})}
-      className={`text-left flex items-center gap-3 px-3.5 py-2.5 rounded-2xl border shadow-2xs transition-all min-w-0 ${palette.card} ${
+      className={`text-left flex items-center gap-3 px-3.5 py-3 rounded-2xl border transition-all duration-150 min-w-0 ${palette.card} ${
         active ? palette.activeRing : ''
       } ${onClick ? 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500' : ''}`}
     >
-      <div className={`w-9 h-9 rounded-full border flex items-center justify-center shrink-0 ${palette.iconWrap}`}>
+      <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${palette.iconWrap}`}>
         {icon}
       </div>
       <div className="min-w-0">
@@ -574,17 +563,17 @@ export function ModuleHeader({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 pb-3 border-b border-slate-200/70 dark:border-slate-800/80">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/80 dark:border-indigo-800 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0 shadow-2xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/70 dark:border-indigo-800/70 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
             {icon}
           </div>
           <div className="min-w-0">
-            <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 tracking-tight truncate">
+            <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 tracking-tight truncate">
               {title}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{description}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">{description}</p>
           </div>
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
@@ -611,7 +600,7 @@ export function SegmentedTabs<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
       {items.map((item) => {
         const isActive = value === item.id;
         return (
@@ -619,16 +608,15 @@ export function SegmentedTabs<T extends string>({
             key={item.id}
             type="button"
             onClick={() => onChange(item.id)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 whitespace-nowrap shrink-0 ${
               isActive
-                ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 shadow-2xs'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 border border-transparent'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            {item.dotColorClass && <span className={`w-2 h-2 rounded-full ${item.dotColorClass}`} />}
             <span>{item.label}</span>
             {item.count !== undefined && (
-              <span className="tabular-nums opacity-80">({item.count})</span>
+              <span className="font-mono tabular-nums opacity-75">({item.count})</span>
             )}
           </button>
         );

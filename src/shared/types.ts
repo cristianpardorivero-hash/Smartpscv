@@ -110,7 +110,8 @@ export type AnalyteType =
   | 'Albumina'
   | 'VFGe'
   | 'RAC'
-  | 'Potasio';
+  | 'Potasio'
+  | 'NoHDL';
 
 export type ExamOperationalStatus =
   | 'No solicitado'
@@ -486,6 +487,8 @@ export interface Patient {
   multifactorialControlled: boolean;
   ecgLastAt: string | null;
   holterLastAt?: string | null;
+  diabeticEducationLastAt?: string | null;
+  visualTestLastAt?: string | null;
   isMissedFollowUp: boolean;
   daysSinceLastControl: number;
   smoking?: boolean;
@@ -493,6 +496,9 @@ export interface Patient {
   palliativeCare?: boolean;
   homeboundCare?: boolean;
   venousUlcerActive?: boolean;
+  isType1Diabetes?: boolean;
+  amputationType?: string | null;
+  lastAttentionType?: 'Ingreso' | 'Control';
   capturedColumns?: Record<
     string,
     {
@@ -531,6 +537,14 @@ export interface RuleTestCaseInput {
   smoking?: boolean;
   sedentary?: boolean;
   hasMissingCardioprotection?: boolean;
+  nonHdl?: number;
+  tg?: number;
+  glicemia?: number;
+  albumina?: number;
+  hasInsulin?: boolean;
+  recurrentHypoglycemia?: boolean;
+  isAdmissionIncomplete?: boolean;
+  holterPendingReview?: boolean;
 }
 
 export interface RuleTestCase {
@@ -611,7 +625,27 @@ export interface CohortCriterion {
     | 'isMissedFollowUp'
     | 'footPending'
     | 'retinalPending'
-    | 'medication';
+    | 'medication'
+    | 'heartsProtocol'
+    | 'severeBp160_100'
+    | 'hba1cGe9'
+    | 'ecgValidity'
+    | 'hasHolter'
+    | 'footRiskCategory'
+    | 'podologyValidity'
+    | 'smoking'
+    | 'sedentary'
+    | 'nutritionalCategory'
+    | 'waistRisk'
+    | 'recurrentHypoglycemia'
+    | 'palliativeCare'
+    | 'homeboundCare'
+    | 'indigenous'
+    | 'migrant'
+    | 'fonasaClass'
+    | 'attentionType'
+    | 'dm1Flag'
+    | 'remExpiryRisk';
   operator: 'EQUALS' | 'NOT_EQUALS' | 'GT' | 'LT' | 'BETWEEN' | 'CONTAINS' | 'MISSING' | 'VALID' | 'EXPIRED';
   value: string;
   valueMax?: string;

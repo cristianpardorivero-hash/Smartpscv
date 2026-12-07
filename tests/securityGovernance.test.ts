@@ -829,5 +829,42 @@ describe('P4 Hardening — Dual Internet/Intranet Profile, Encrypted MFA, Audit 
     expect(target.foot).toBe(originalFoot);
     expect(res.job.ruleNote).toContain('Bloqueo técnico ARCOP');
   });
+
+  it('isolates account lockouts by composite (identifier + IP) key to prevent targeted clinical lockout DoS, blocks prototype pollution headers in CSV, and detects obfuscated RUTs in DLP', async () => {
+    const tracker = new AccountLockoutTracker();
+    const t0 = 1_800_000_000_000;
+    const clinicianEmail = 'medico.pscv@hospitalcurepto.demo';
+    const attackerIp = '203.0.113.99';
+    const hospitalIp = '10.4.93.25';
+
+    for (let i = 0; i < ACCOUNT_LOCKOUT_MAX_ATTEMPTS; i++) {
+      tracker.recordFailure(clinicianEmail, t0 + i * 500, attackerIp);
+    }
+
+    // Attacker IP is locked out for this account
+    expect(tracker.isLocked(clinicianEmail, t0 + 5_000, attackerIp).locked).toBe(true);
+    // Legitimate clinician logging in from hospital workstation IP is NOT locked out (DoS prevented)
+    expect(tracker.isLocked(clinicianEmail, t0 + 5_000, hospitalIp).locked).toBe(false);
+
+    // CSV parser neutralizes __proto__, constructor, and prototype column headers
+    const maliciousCsv = '__proto__;constructor;prototype;RUT\npolluted;bad;evil;12345678-9\n';
+    const parsedCsv = await parseUploadedSpreadsheet(
+      'headers.csv',
+      Buffer.from(maliciousCsv, 'utf-8').toString('base64')
+    );
+    const row = parsedCsv.sheetsData.CSV[0];
+    expect(row.Col_1).toBe('polluted');
+    expect(row.Col_2).toBe('bad');
+    expect(row.Col_3).toBe('evil');
+    expect(row.RUT).toBe('12345678-9');
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+
+    // DLP catches spaced/underscore-obfuscated Chilean RUTs
+    const dlpRes = scanAndSanitizeForDlp('Consultar ficha del paciente con RUN 1 2 . 3 4 5 . 6 7 8 - K urgente');
+    expect(dlpRes.hasFindings).toBe(true);
+    expect(dlpRes.findings[0].type).toBe('RUT_CHILENO');
+    expect(dlpRes.redactedText).toContain('[RUT_REDACTADO]');
+    expect(dlpRes.redactedText).not.toContain('3 4 5');
+  });
 });
 

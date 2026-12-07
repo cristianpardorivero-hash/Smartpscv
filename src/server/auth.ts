@@ -111,6 +111,7 @@ interface TokenPayload {
   ver: number;
   iat: number;
   exp: number;
+  uah?: string;
 }
 
 interface ActiveSessionRecord {
@@ -118,6 +119,13 @@ interface ActiveSessionRecord {
   userId: string;
   expiresAt: number;
   lastActiveAt: number;
+  userAgentHash?: string;
+}
+
+export function computeClientAgentHash(userAgent?: string | null): string | undefined {
+  const clean = (userAgent || '').trim();
+  if (!clean || clean === 'unknown') return undefined;
+  return crypto.createHash('sha256').update(clean, 'utf-8').digest('base64url').slice(0, 16);
 }
 
 export class SessionManager {
@@ -135,16 +143,22 @@ export class SessionManager {
       .digest('base64url');
   }
 
-  public issueSession(user: UserAccount, nowMs = Date.now()): { token: string; sid: string; expiresAt: string } {
+  public issueSession(
+    user: UserAccount,
+    nowMs = Date.now(),
+    clientContext?: { userAgent?: string | null }
+  ): { token: string; sid: string; expiresAt: string } {
     const sid = crypto.randomUUID();
     const ver = user.sessionVersion ?? 1;
     const exp = nowMs + SESSION_TTL_MS;
+    const uah = computeClientAgentHash(clientContext?.userAgent);
     const payload: TokenPayload = {
       sid,
       uid: user.id,
       ver,
       iat: nowMs,
       exp,
+      ...(uah ? { uah } : {}),
     };
     const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
     const signature = this.sign(encodedPayload);
@@ -153,6 +167,7 @@ export class SessionManager {
       userId: user.id,
       expiresAt: exp,
       lastActiveAt: nowMs,
+      userAgentHash: uah,
     });
     this.pruneExpired(nowMs);
     return {
@@ -165,7 +180,8 @@ export class SessionManager {
   public verifyToken(
     token: string | undefined | null,
     lookupUser: (userId: string) => UserAccount | null,
-    nowMs = Date.now()
+    nowMs = Date.now(),
+    clientContext?: { userAgent?: string | null }
   ): { user: UserAccount; sid: string; expiresAt: string } | null {
     if (!token || typeof token !== 'string') return null;
     const dotIdx = token.indexOf('.');
@@ -198,6 +214,13 @@ export class SessionManager {
     if (nowMs >= record.expiresAt || nowMs - record.lastActiveAt > SESSION_IDLE_TIMEOUT_MS) {
       this.sessions.delete(payload.sid);
       return null;
+    }
+
+    if (record.userAgentHash && clientContext?.userAgent !== undefined) {
+      const incomingHash = computeClientAgentHash(clientContext.userAgent);
+      if (incomingHash && incomingHash !== record.userAgentHash) {
+        return null;
+      }
     }
 
     const user = lookupUser(payload.uid);
@@ -263,8 +286,10 @@ export interface LockoutRecord {
 }
 
 /**
- * Tracks consecutive failed authentication attempts per account identifier to mitigate
- * distributed credential-stuffing and brute-force attacks beyond per-IP rate limiting.
+ * Tracks consecutive failed authentication attempts per account identifier and per
+ * composite (identifier + source IP) key. Using a composite key prevents an external
+ * attacker on rotating/untrusted IPs from causing an Account Lockout DoS against a
+ * legitimate clinician logging in from their trusted hospital workstation IP.
  */
 export class AccountLockoutTracker {
   private readonly records = new Map<string, LockoutRecord>();
@@ -294,12 +319,19 @@ export class AccountLockoutTracker {
     return out;
   }
 
-  private normalizeKey(identifier: string): string {
-    return identifier.trim().toLowerCase();
+  private normalizeKey(identifier: string, ipAddress?: string | null): string {
+    const base = identifier.trim().toLowerCase();
+    const ip = (ipAddress || '').trim().toLowerCase();
+    if (!ip || ip === 'unknown') return base;
+    return `${base}@ip:${ip}`;
   }
 
-  public isLocked(identifier: string, nowMs = Date.now()): { locked: boolean; retryAfterSeconds: number } {
-    const key = this.normalizeKey(identifier);
+  public isLocked(
+    identifier: string,
+    nowMs = Date.now(),
+    ipAddress?: string | null
+  ): { locked: boolean; retryAfterSeconds: number } {
+    const key = this.normalizeKey(identifier, ipAddress);
     const rec = this.records.get(key);
     if (!rec) return { locked: false, retryAfterSeconds: 0 };
     if (rec.lockedUntil > nowMs) {
@@ -313,9 +345,10 @@ export class AccountLockoutTracker {
 
   public recordFailure(
     identifier: string,
-    nowMs = Date.now()
+    nowMs = Date.now(),
+    ipAddress?: string | null
   ): { lockedNow: boolean; attemptsInWindow: number; retryAfterSeconds: number } {
-    const key = this.normalizeKey(identifier);
+    const key = this.normalizeKey(identifier, ipAddress);
     const cutoff = nowMs - ACCOUNT_LOCKOUT_WINDOW_MS;
     const prev = this.records.get(key) || { failures: [], lockedUntil: 0 };
     const failures = prev.failures.filter((ts) => ts > cutoff);
@@ -337,9 +370,13 @@ export class AccountLockoutTracker {
     };
   }
 
-  public clear(identifiers: string[]): void {
+  public clear(identifiers: string[], ipAddress?: string | null): void {
     for (const id of identifiers) {
-      if (id) this.records.delete(this.normalizeKey(id));
+      if (!id) continue;
+      this.records.delete(this.normalizeKey(id));
+      if (ipAddress) {
+        this.records.delete(this.normalizeKey(id, ipAddress));
+      }
     }
   }
 

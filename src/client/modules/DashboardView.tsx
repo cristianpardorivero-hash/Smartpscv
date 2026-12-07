@@ -19,6 +19,7 @@ import {
   Activity,
   ArrowRight,
   Droplets,
+  Filter,
   HeartPulse,
   Layers,
   MapPin,
@@ -26,11 +27,15 @@ import {
   Sparkles,
   TrendingUp,
   Users,
+  X,
 } from 'lucide-react';
 import {
+  classifyPatientCvStatus,
   computeDashboardMetrics,
   computeHistoricalCompensationSeries,
   computeKdigoMatrix,
+  CvCompensationBucket,
+  CvCompensationQuickFilter,
   evaluateTargetStatus,
 } from '../../shared/rulesEngine';
 import {
@@ -52,12 +57,60 @@ export interface PatientDrilldownFilter {
   dm2Compensated?: string;
   ldlCompensated?: string;
   cvRisk?: string;
+  cvQuickStatus?: CvCompensationBucket;
   sectorName?: string;
   isMissedFollowUp?: boolean;
   renalIncomplete?: boolean;
   withoutSector?: boolean;
   hasOpenNeed?: boolean;
 }
+
+const CV_QUICK_FILTER_OPTIONS: {
+  id: CvCompensationQuickFilter;
+  label: string;
+  shortLabel: string;
+  description: string;
+  dotClass: string;
+  activeBtnClass: string;
+  activeBadgeClass: string;
+}[] = [
+  {
+    id: 'ALL',
+    label: 'Todos',
+    shortLabel: 'Todos',
+    description: 'Población completa del establecimiento bajo control PSCV/ECICEP.',
+    dotClass: 'bg-slate-400',
+    activeBtnClass: 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-xs',
+    activeBadgeClass: 'bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-900',
+  },
+  {
+    id: 'COMPENSADO',
+    label: 'Riesgo CV compensado',
+    shortLabel: 'Compensado',
+    description: 'Control multifactorial vigente (PA, HbA1c y LDL en meta aplicable) sin inasistencia activa.',
+    dotClass: 'bg-emerald-500',
+    activeBtnClass: 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950 shadow-xs',
+    activeBadgeClass: 'bg-white/20 text-white dark:bg-slate-950/15 dark:text-slate-950',
+  },
+  {
+    id: 'EN_SEGUIMIENTO',
+    label: 'En seguimiento',
+    shortLabel: 'En seguimiento',
+    description: 'Compensación parcial sin banderas rojas de alto riesgo, exámenes pendientes o control programado.',
+    dotClass: 'bg-amber-500',
+    activeBtnClass: 'bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950 shadow-xs',
+    activeBadgeClass: 'bg-white/20 text-white dark:bg-slate-950/15 dark:text-slate-950',
+  },
+  {
+    id: 'ALTA_SOSPECHA',
+    label: 'Alta sospecha de descompensación',
+    shortLabel: 'Alta sospecha',
+    description: 'PA ≥160/100 o HbA1c ≥9%, ≥2 dominios fuera de meta, RCV Alto/Muy Alto descompensado o inasistente, o alerta prioritaria abierta.',
+    dotClass: 'bg-rose-500',
+    activeBtnClass: 'bg-rose-600 text-white dark:bg-rose-500 dark:text-white shadow-xs',
+    activeBadgeClass: 'bg-white/20 text-white dark:bg-white/20 dark:text-white',
+  },
+];
 
 type DashboardTab =
   | 'resumen'
@@ -145,19 +198,103 @@ export function DashboardView({
   onOpenQuickPatient: (patientId: string) => void;
 }) {
   const [activeTab, setActiveTab] = useState<DashboardTab>('resumen');
+  const [cvQuickFilter, setCvQuickFilter] = useState<CvCompensationQuickFilter>('ALL');
   const [mapLayer, setMapLayer] = useState<MapLayerKey>('htaPct');
   const [selectedSector, setSelectedSector] = useState<string>('');
   const [trendHorizon, setTrendHorizon] = useState<6 | 12 | 24>(12);
   const [trendMetricMode, setTrendMetricMode] = useState<'pct' | 'count'>('pct');
 
+  const openNeedsByPatient = useMemo(() => {
+    const map = new Map<string, ClinicalNeed[]>();
+    for (const n of needs) {
+      if (n.status !== 'Abierta' && n.status !== 'En gestión') continue;
+      const list = map.get(n.patientId);
+      if (list) list.push(n);
+      else map.set(n.patientId, [n]);
+    }
+    return map;
+  }, [needs]);
+
+  const quickFilterCounts = useMemo(() => {
+    const active = patients.filter((p) => p.programStatus === 'Activo');
+    const counts: Record<CvCompensationQuickFilter, number> = {
+      ALL: active.length,
+      COMPENSADO: 0,
+      EN_SEGUIMIENTO: 0,
+      ALTA_SOSPECHA: 0,
+    };
+    for (const p of active) {
+      const bucket = classifyPatientCvStatus(p, openNeedsByPatient.get(p.id) ?? [], cutDate);
+      counts[bucket] += 1;
+    }
+    return counts;
+  }, [patients, openNeedsByPatient, cutDate]);
+
+  const {
+    scopedPatients,
+    scopedNeeds,
+    scopedAppointments,
+    scopedRescues,
+    scopedDqIssues,
+  } = useMemo(() => {
+    if (cvQuickFilter === 'ALL') {
+      return {
+        scopedPatients: patients,
+        scopedNeeds: needs,
+        scopedAppointments: appointments,
+        scopedRescues: rescues,
+        scopedDqIssues: dqIssues,
+      };
+    }
+    const filtered = patients.filter(
+      (p) =>
+        p.programStatus === 'Activo' &&
+        classifyPatientCvStatus(p, openNeedsByPatient.get(p.id) ?? [], cutDate) === cvQuickFilter
+    );
+    const idSet = new Set(filtered.map((p) => p.id));
+    return {
+      scopedPatients: filtered,
+      scopedNeeds: needs.filter((n) => idSet.has(n.patientId)),
+      scopedAppointments: appointments.filter((a) => idSet.has(a.patientId)),
+      scopedRescues: rescues.filter((r) => idSet.has(r.patientId)),
+      scopedDqIssues: dqIssues.filter((d) => !d.patientId || idSet.has(d.patientId)),
+    };
+  }, [patients, needs, appointments, rescues, dqIssues, cvQuickFilter, openNeedsByPatient, cutDate]);
+
+  const activeQuickMeta = useMemo(
+    () => CV_QUICK_FILTER_OPTIONS.find((opt) => opt.id === cvQuickFilter) ?? CV_QUICK_FILTER_OPTIONS[0],
+    [cvQuickFilter]
+  );
+
+  const handleDrilldown = (filter: PatientDrilldownFilter) => {
+    if (cvQuickFilter !== 'ALL' && !filter.cvQuickStatus) {
+      onDrilldownPatients({
+        ...filter,
+        cvQuickStatus: cvQuickFilter,
+        label: `${filter.label} · ${activeQuickMeta.label}`,
+      });
+      return;
+    }
+    onDrilldownPatients(filter);
+  };
+
   const metrics = useMemo(
-    () => computeDashboardMetrics(patients, needs, appointments, rescues, dqIssues, targets, cutDate),
-    [patients, needs, appointments, rescues, dqIssues, targets, cutDate]
+    () =>
+      computeDashboardMetrics(
+        scopedPatients,
+        scopedNeeds,
+        scopedAppointments,
+        scopedRescues,
+        scopedDqIssues,
+        targets,
+        cutDate
+      ),
+    [scopedPatients, scopedNeeds, scopedAppointments, scopedRescues, scopedDqIssues, targets, cutDate]
   );
 
   const populationTrends = useMemo(
-    () => computeHistoricalCompensationSeries(patients, cutDate, trendHorizon),
-    [patients, cutDate, trendHorizon]
+    () => computeHistoricalCompensationSeries(scopedPatients, cutDate, trendHorizon),
+    [scopedPatients, cutDate, trendHorizon]
   );
 
   const trendSummary = useMemo(() => {
@@ -181,7 +318,7 @@ export function DashboardView({
     };
   }, [populationTrends]);
 
-  const kdigoGrid = useMemo(() => computeKdigoMatrix(patients), [patients]);
+  const kdigoGrid = useMemo(() => computeKdigoMatrix(scopedPatients), [scopedPatients]);
 
   const htaEval = useMemo(() => evaluateTargetStatus(metrics.hta.pct, 'COMP_HTA', targets), [metrics.hta.pct, targets]);
   const dm2Eval = useMemo(() => evaluateTargetStatus(metrics.dm2.pct, 'COMP_DM2', targets), [metrics.dm2.pct, targets]);
@@ -239,7 +376,7 @@ export function DashboardView({
   }, [kdigoGrid]);
 
   const topOpenNeeds = useMemo(() => {
-    const patientMap = new Map(patients.map((p) => [p.id, p]));
+    const patientMap = new Map(scopedPatients.map((p) => [p.id, p]));
     const priorityRank: Record<string, number> = {
       'Evaluación inmediata conforme a protocolo': 0,
       'Alta prioridad': 1,
@@ -247,7 +384,7 @@ export function DashboardView({
       Programable: 3,
       Preventiva: 4,
     };
-    return needs
+    return scopedNeeds
       .filter((n) => n.status === 'Abierta' || n.status === 'En gestión')
       .sort((a, b) => (priorityRank[a.priority] ?? 9) - (priorityRank[b.priority] ?? 9))
       .slice(0, 4)
@@ -255,10 +392,12 @@ export function DashboardView({
         need: n,
         patient: patientMap.get(n.patientId),
       }));
-  }, [needs, patients]);
+  }, [scopedNeeds, scopedPatients]);
 
   const activeUnderControlPct =
-    Math.round((metrics.activeUnderControl / Math.max(1, metrics.totalHistorical)) * 1000) / 10;
+    cvQuickFilter === 'ALL'
+      ? Math.round((metrics.activeUnderControl / Math.max(1, metrics.totalHistorical)) * 1000) / 10
+      : Math.round((metrics.activeUnderControl / Math.max(1, quickFilterCounts.ALL)) * 1000) / 10;
   const openNeedsPatientsPct =
     Math.round((metrics.careDemand.pendingNeedsPatients / Math.max(1, metrics.activeUnderControl)) * 1000) / 10;
 
@@ -327,6 +466,113 @@ export function DashboardView({
         </button>
       </div>
 
+      {/* Quick Filter Selector: CV Risk Compensation State */}
+      <div className="bg-white/90 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl px-3.5 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+              <Filter className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+              Estado clínico RCV:
+            </span>
+            <div
+              className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100/90 dark:bg-slate-950/80 border border-slate-200/70 dark:border-slate-800 overflow-x-auto max-w-full"
+              role="group"
+              aria-label="Filtro rápido de estado de riesgo cardiovascular"
+            >
+              {CV_QUICK_FILTER_OPTIONS.map((opt) => {
+                const isSelected = cvQuickFilter === opt.id;
+                const count = quickFilterCounts[opt.id];
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setCvQuickFilter(opt.id)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      isSelected
+                        ? opt.activeBtnClass
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {!isSelected && opt.id !== 'ALL' && (
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${opt.dotClass}`} />
+                    )}
+                    <span>{opt.label}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold tabular-nums leading-none ${
+                        isSelected
+                          ? opt.activeBadgeClass
+                          : 'bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {cvQuickFilter !== 'ALL' && (
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  onDrilldownPatients({
+                    label: activeQuickMeta.label,
+                    cvQuickStatus: cvQuickFilter,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-rose-600 text-white text-xs font-medium hover:bg-slate-800 dark:hover:bg-rose-700 transition-colors whitespace-nowrap shrink-0"
+              >
+                <span>Ver nómina ({quickFilterCounts[cvQuickFilter]})</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCvQuickFilter('ALL')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Limpiar</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {cvQuickFilter !== 'ALL' && (
+          <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+            <span>
+              <strong className="text-slate-700 dark:text-slate-200">{activeQuickMeta.label}:</strong>{' '}
+              {activeQuickMeta.description}
+            </span>
+            <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+              Mostrando {scopedPatients.length} de {quickFilterCounts.ALL} activos ({activeUnderControlPct}%)
+            </span>
+          </div>
+        )}
+      </div>
+
+      {cvQuickFilter !== 'ALL' && scopedPatients.length === 0 && (
+        <Surface className="p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Sin pacientes en la categoría «{activeQuickMeta.label}»
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              No hay pacientes activos bajo control en este establecimiento que cumplan este criterio al corte {cutDate}.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCvQuickFilter('ALL')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 dark:bg-rose-600 text-white text-xs font-medium hover:bg-slate-800 dark:hover:bg-rose-700 whitespace-nowrap shrink-0"
+          >
+            Ver toda la población activa
+          </button>
+        </Surface>
+      )}
+
       {/* TAB 1: RESUMEN EJECUTIVO — BENTO LAYOUT */}
       {activeTab === 'resumen' && (
         <div className="space-y-4">
@@ -334,17 +580,37 @@ export function DashboardView({
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
             <div className="xl:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
               <KpiCard
-                title="Población Bajo Control"
+                title={cvQuickFilter === 'ALL' ? 'Población Bajo Control' : `Cohorte: ${activeQuickMeta.shortLabel}`}
                 value={`${activeUnderControlPct}%`}
-                subValue={`${metrics.activeUnderControl}/${metrics.totalHistorical}`}
+                subValue={
+                  cvQuickFilter === 'ALL'
+                    ? `${metrics.activeUnderControl}/${metrics.totalHistorical}`
+                    : `${metrics.activeUnderControl}/${quickFilterCounts.ALL}`
+                }
                 rightMeta={`Corte ${cutDate}`}
-                deltaLabel={`${metrics.activeUnderControl} activos en PSCV/ECICEP`}
-                positiveDelta={true}
+                deltaLabel={
+                  cvQuickFilter === 'ALL'
+                    ? `${metrics.activeUnderControl} activos en PSCV/ECICEP`
+                    : `Del total de ${quickFilterCounts.ALL} activos bajo control`
+                }
+                positiveDelta={cvQuickFilter !== 'ALTA_SOSPECHA'}
                 progressPct={activeUnderControlPct}
-                tone="success"
-                statusLabel="Activos bajo control"
+                tone={
+                  cvQuickFilter === 'ALTA_SOSPECHA'
+                    ? 'danger'
+                    : cvQuickFilter === 'EN_SEGUIMIENTO'
+                    ? 'warning'
+                    : 'success'
+                }
+                statusLabel={cvQuickFilter === 'ALL' ? 'Activos bajo control' : activeQuickMeta.label}
                 icon={<Users className="w-3.5 h-3.5" />}
-                onClick={() => onDrilldownPatients({ label: 'Población bajo control activa' })}
+                onClick={() =>
+                  handleDrilldown({
+                    label:
+                      cvQuickFilter === 'ALL' ? 'Población bajo control activa' : activeQuickMeta.label,
+                    cvQuickStatus: cvQuickFilter === 'ALL' ? undefined : cvQuickFilter,
+                  })
+                }
               />
               <KpiCard
                 title="Compensación HTA"
@@ -362,7 +628,7 @@ export function DashboardView({
                 statusLabel={htaEval.status}
                 icon={<HeartPulse className="w-3.5 h-3.5" />}
                 onClick={() =>
-                  onDrilldownPatients({
+                  handleDrilldown({
                     label: 'HTA no compensada',
                     diagnosis: 'HTA',
                     htaCompensated: 'No compensado',
@@ -398,7 +664,7 @@ export function DashboardView({
                 statusLabel={dm2Eval.status}
                 icon={<Droplets className="w-3.5 h-3.5" />}
                 onClick={() =>
-                  onDrilldownPatients({
+                  handleDrilldown({
                     label: 'DM2 no compensada',
                     diagnosis: 'DM2',
                     dm2Compensated: 'No compensado',
@@ -632,7 +898,7 @@ export function DashboardView({
                     <button
                       type="button"
                       onClick={() =>
-                        onDrilldownPatients({
+                        handleDrilldown({
                           label: `Sector ${activeSectorInfo.sector}`,
                           sectorName: activeSectorInfo.sector,
                         })
@@ -798,7 +1064,7 @@ export function DashboardView({
                     <button
                       type="button"
                       onClick={() =>
-                        onDrilldownPatients({ label: 'LDL fuera de meta', ldlCompensated: 'No compensado' })
+                        handleDrilldown({ label: 'LDL fuera de meta', ldlCompensated: 'No compensado' })
                       }
                       className="text-[11px] font-medium text-rose-700 dark:text-rose-400 hover:underline"
                     >
@@ -826,7 +1092,7 @@ export function DashboardView({
                           radius={[4, 4, 0, 0]}
                           onClick={(entry) =>
                             entry?.name &&
-                            onDrilldownPatients({ label: `Riesgo CV ${entry.name}`, cvRisk: String(entry.name) })
+                            handleDrilldown({ label: `Riesgo CV ${entry.name}`, cvRisk: String(entry.name) })
                           }
                           className="cursor-pointer"
                         >
@@ -1237,7 +1503,7 @@ export function DashboardView({
               tone={ldlEval.status === 'Sin meta definida' ? 'info' : toneForTargetEval(ldlEval.status)}
               statusLabel="Meta según riesgo CV validado"
               onClick={() =>
-                onDrilldownPatients({ label: 'LDL fuera de meta', ldlCompensated: 'No compensado' })
+                handleDrilldown({ label: 'LDL fuera de meta', ldlCompensated: 'No compensado' })
               }
             />
             <KpiCard
@@ -1247,7 +1513,7 @@ export function DashboardView({
               progressPct={metrics.multifactorial.pct}
               tone="info"
               statusLabel="PA + HbA1c + LDL en meta"
-              onClick={() => onDrilldownPatients({ label: 'Todos los pacientes activos' })}
+              onClick={() => handleDrilldown({ label: 'Todos los pacientes activos' })}
             />
             <KpiCard
               title="Prevención Secundaria Compensada"
@@ -1256,21 +1522,135 @@ export function DashboardView({
               progressPct={metrics.secondaryPrevention.pct}
               tone={metrics.secondaryPrevention.num === metrics.secondaryPrevention.den ? 'success' : 'warning'}
               statusLabel="IAM / ACV / EAP en meta LDL y PA"
-              onClick={() => onDrilldownPatients({ label: 'Riesgo Muy Alto', cvRisk: 'Muy Alto' })}
+              onClick={() => handleDrilldown({ label: 'Riesgo Muy Alto', cvRisk: 'Muy Alto' })}
             />
             <KpiCard
-              title="Cobertura Evaluación Renal"
+              title="Cobertura Evaluación Renal (<=12m)"
               value={`${metrics.renalCoverage.pct}%`}
               subValue={`${metrics.renalCoverage.num} / ${metrics.renalCoverage.den}`}
               rightMeta={renalEval.targetPercent ? `Meta ${renalEval.targetPercent}%` : undefined}
               progressPct={metrics.renalCoverage.pct}
               tone={toneForTargetEval(renalEval.status)}
-              statusLabel="VFGe + RAC completo"
+              statusLabel="VFGe + RAC vigentes <=12m"
               onClick={() =>
-                onDrilldownPatients({ label: 'Evaluación renal incompleta', renalIncomplete: true })
+                handleDrilldown({ label: 'Evaluación renal incompleta', renalIncomplete: true })
               }
             />
           </div>
+
+          {/* Panel Normativo MINSAL / IAAPS / HEARTS / Metas Sanitarias */}
+          <Surface className="p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Indicadores Normativos MINSAL — IAAPS, HEARTS y Cardioprotección
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Desagregación etaria REM P4, descompensación severa, Meta Triple DM2 y adherencia farmacológica
+                </p>
+              </div>
+              {metrics.minsalIndicators.dm1Count > 0 && (
+                <span className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 tabular-nums">
+                  DM1 (CIE-10 E10) detectados: {metrics.minsalIndicators.dm1Count}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 text-xs">
+              {[
+                {
+                  label: 'HTA <80 años (<140/90)',
+                  m: metrics.minsalIndicators.htaUnder80,
+                  tone: 'text-slate-900 dark:text-slate-100',
+                  sub: 'Meta REM P4 F28',
+                },
+                {
+                  label: 'HTA ≥80 años (<150/90)',
+                  m: metrics.minsalIndicators.hta80Plus,
+                  tone: 'text-slate-900 dark:text-slate-100',
+                  sub: 'Meta REM P4 F29',
+                },
+                {
+                  label: 'HTA Severa (PA ≥160/100)',
+                  m: metrics.minsalIndicators.htaSevere160_100,
+                  tone: metrics.minsalIndicators.htaSevere160_100.num > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600',
+                  sub: 'REM P4 F78 · Ajuste 14d',
+                },
+                {
+                  label: 'DM2 <80 años (HbA1c <7%)',
+                  m: metrics.minsalIndicators.dm2Under80,
+                  tone: 'text-slate-900 dark:text-slate-100',
+                  sub: 'Meta REM P4 F30',
+                },
+                {
+                  label: 'DM2 ≥80 años (HbA1c <8%)',
+                  m: metrics.minsalIndicators.dm280Plus,
+                  tone: 'text-slate-900 dark:text-slate-100',
+                  sub: 'Meta REM P4 F31',
+                },
+                {
+                  label: 'DM2 Severa (HbA1c ≥9%)',
+                  m: metrics.minsalIndicators.dm2SevereHba1c9,
+                  tone: metrics.minsalIndicators.dm2SevereHba1c9.num > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600',
+                  sub: 'REM P4 F56 · Insulinización',
+                },
+                {
+                  label: 'Meta Triple DM2 (F32)',
+                  m: metrics.minsalIndicators.dm2TripleTarget,
+                  tone: 'text-indigo-700 dark:text-indigo-300',
+                  sub: 'HbA1c<7 + PA<140/90 + LDL<70',
+                },
+                {
+                  label: 'DM2 Insulinizados en Meta',
+                  m: metrics.minsalIndicators.dm2InsulinControlled,
+                  tone: 'text-slate-900 dark:text-slate-100',
+                  sub: 'REM P4 F55 según edad',
+                },
+                {
+                  label: 'Cobertura Protocolo HEARTS',
+                  m: metrics.minsalIndicators.heartsCoverage,
+                  tone: 'text-sky-700 dark:text-sky-300',
+                  sub: 'Sobre HTA bajo control',
+                },
+                {
+                  label: 'Prev. Sec. con AAS / Estatina',
+                  m: metrics.minsalIndicators.secPrevAas,
+                  tone: 'text-slate-900 dark:text-slate-100',
+                  sub: `Estatina: ${metrics.minsalIndicators.secPrevStatin.pct}% (${metrics.minsalIndicators.secPrevStatin.num}/${metrics.minsalIndicators.secPrevStatin.den})`,
+                },
+                {
+                  label: 'DM2 + ERC con IECA/ARA-II',
+                  m: metrics.minsalIndicators.dm2ErcIecaAra,
+                  tone: 'text-emerald-700 dark:text-emerald-300',
+                  sub: 'Nefroprotección MINSAL',
+                },
+                {
+                  label: 'No-HDL fuera de meta',
+                  m: metrics.minsalIndicators.nonHdlOutOfTarget,
+                  tone: metrics.minsalIndicators.nonHdlOutOfTarget.num > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-slate-700',
+                  sub: 'ColTotal − HDL (<=12m)',
+                },
+              ].map((card) => (
+                <div
+                  key={card.label}
+                  className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 flex flex-col justify-between gap-1"
+                >
+                  <div className="text-[11px] font-medium text-slate-600 dark:text-slate-300 leading-snug">
+                    {card.label}
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2 mt-1">
+                    <span className={`text-base font-mono font-bold tabular-nums ${card.tone}`}>
+                      {card.m.pct}%
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                      {card.m.num}/{card.m.den}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 dark:text-slate-500 truncate">{card.sub}</div>
+                </div>
+              ))}
+            </div>
+          </Surface>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <Surface className="p-5 lg:col-span-2">
@@ -1342,7 +1722,7 @@ export function DashboardView({
                         outerRadius={76}
                         paddingAngle={2}
                         onClick={(entry) =>
-                          onDrilldownPatients({ label: `Riesgo CV ${entry.name}`, cvRisk: entry.name })
+                          handleDrilldown({ label: `Riesgo CV ${entry.name}`, cvRisk: entry.name })
                         }
                         className="cursor-pointer"
                       >
@@ -1360,7 +1740,7 @@ export function DashboardView({
                   <button
                     key={r.name}
                     type="button"
-                    onClick={() => onDrilldownPatients({ label: `Riesgo CV ${r.name}`, cvRisk: r.name })}
+                    onClick={() => handleDrilldown({ label: `Riesgo CV ${r.name}`, cvRisk: r.name })}
                     className="flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/70"
                   >
                     <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
@@ -1378,70 +1758,193 @@ export function DashboardView({
               </div>
             </Surface>
           </div>
+
+          {/* Brechas de Equidad en Compensación Clínica */}
+          <Surface className="p-5">
+            <div className="mb-3">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Equidad en Compensación HTA y DM2 (Enfoque Territorial, Previsional e Intercultural)
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Comparación de compensación clínica por determinantes capturados en el Tarjetero Cardiovascular
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+                    <th className="py-2 px-3 text-left font-medium">Grupo poblacional</th>
+                    <th className="py-2 px-3 text-right font-medium">Activos PSCV</th>
+                    <th className="py-2 px-3 text-right font-medium">Compensación HTA</th>
+                    <th className="py-2 px-3 text-right font-medium">Compensación DM2</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                  {metrics.minsalIndicators.equityBreakdown.map((row) => (
+                    <tr key={row.group} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-2 px-3 font-medium text-slate-800 dark:text-slate-200">{row.group}</td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                        {row.activeCount}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums">
+                        {row.htaDen === 0 ? (
+                          <span className="text-slate-400">—</span>
+                        ) : (
+                          <span className={row.htaPct >= 65 ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'}>
+                            {row.htaPct}% <span className="text-slate-400 font-normal">({row.htaNum}/{row.htaDen})</span>
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums">
+                        {row.dm2Den === 0 ? (
+                          <span className="text-slate-400">—</span>
+                        ) : (
+                          <span className={row.dm2Pct >= 50 ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400 font-semibold'}>
+                            {row.dm2Pct}% <span className="text-slate-400 font-normal">({row.dm2Num}/{row.dm2Den})</span>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Surface>
         </div>
       )}
 
       {/* TAB 3: GESTIÓN PREVENTIVA */}
       {activeTab === 'preventiva' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <KpiCard
-            title="Vigencia de HbA1c (<=12m)"
-            value={`${metrics.hba1cValidity.pct}%`}
-            subValue={`${metrics.hba1cValidity.num} / ${metrics.hba1cValidity.den}`}
-            progressPct={metrics.hba1cValidity.pct}
-            tone={metrics.hba1cValidity.pct >= 75 ? 'success' : 'warning'}
-            statusLabel="Población con DM2"
-            onClick={() => onNavigateModule('examenes')}
-          />
-          <KpiCard
-            title="Vigencia Perfil Lipídico (LDL)"
-            value={`${metrics.lipidValidity.pct}%`}
-            subValue={`${metrics.lipidValidity.num} / ${metrics.lipidValidity.den}`}
-            progressPct={metrics.lipidValidity.pct}
-            tone={metrics.lipidValidity.pct >= 75 ? 'success' : 'warning'}
-            statusLabel="Población activa PSCV"
-            onClick={() => onNavigateModule('examenes')}
-          />
-          <KpiCard
-            title="Cobertura Evaluación Renal (VFGe+RAC)"
-            value={`${metrics.renalCoverage.pct}%`}
-            subValue={`${metrics.renalCoverage.num} / ${metrics.renalCoverage.den}`}
-            rightMeta={renalEval.targetPercent ? `Meta ${renalEval.targetPercent}%` : undefined}
-            progressPct={metrics.renalCoverage.pct}
-            tone={toneForTargetEval(renalEval.status)}
-            statusLabel="Vía Clínica ERC"
-            onClick={() =>
-              onDrilldownPatients({ label: 'Sin evaluación renal completa', renalIncomplete: true })
-            }
-          />
-          <KpiCard
-            title="Evaluación Pie Diabético Vigente"
-            value={`${metrics.footCoverage.pct}%`}
-            subValue={`${metrics.footCoverage.num} / ${metrics.footCoverage.den}`}
-            rightMeta={footEval.targetPercent ? `Meta ${footEval.targetPercent}%` : undefined}
-            progressPct={metrics.footCoverage.pct}
-            tone={toneForTargetEval(footEval.status)}
-            statusLabel="Tamizaje ulceración DM2"
-            onClick={() => onDrilldownPatients({ label: 'Pacientes con DM2', diagnosis: 'DM2' })}
-          />
-          <KpiCard
-            title="Tamizaje Retinopatía Diabética"
-            value={`${metrics.retinalCoverage.pct}%`}
-            subValue={`${metrics.retinalCoverage.num} / ${metrics.retinalCoverage.den}`}
-            progressPct={metrics.retinalCoverage.pct}
-            tone={metrics.retinalCoverage.pct >= 70 ? 'success' : 'warning'}
-            statusLabel="Retinografía / Oftalmología"
-            onClick={() => onDrilldownPatients({ label: 'Pacientes con DM2', diagnosis: 'DM2' })}
-          />
-          <KpiCard
-            title="Electrocardiogramas Vigentes (<=12m)"
-            value={`${metrics.ecgCoverage.pct}%`}
-            subValue={`${metrics.ecgCoverage.num} / ${metrics.ecgCoverage.den}`}
-            progressPct={metrics.ecgCoverage.pct}
-            tone="info"
-            statusLabel="Tamizaje cardiovascular basal"
-            onClick={() => onNavigateModule('examenes')}
-          />
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <KpiCard
+              title="Vigencia de HbA1c (<=12m)"
+              value={`${metrics.hba1cValidity.pct}%`}
+              subValue={`${metrics.hba1cValidity.num} / ${metrics.hba1cValidity.den}`}
+              progressPct={metrics.hba1cValidity.pct}
+              tone={metrics.hba1cValidity.pct >= 75 ? 'success' : 'warning'}
+              statusLabel="Población con DM2"
+              onClick={() => onNavigateModule('examenes')}
+            />
+            <KpiCard
+              title="Vigencia Perfil Lipídico (LDL)"
+              value={`${metrics.lipidValidity.pct}%`}
+              subValue={`${metrics.lipidValidity.num} / ${metrics.lipidValidity.den}`}
+              progressPct={metrics.lipidValidity.pct}
+              tone={metrics.lipidValidity.pct >= 75 ? 'success' : 'warning'}
+              statusLabel="Población activa PSCV"
+              onClick={() => onNavigateModule('examenes')}
+            />
+            <KpiCard
+              title="Tamizaje Renal VFGe+RAC (<=12m)"
+              value={`${metrics.renalCoverage.pct}%`}
+              subValue={`${metrics.renalCoverage.num} / ${metrics.renalCoverage.den}`}
+              rightMeta={renalEval.targetPercent ? `Meta ${renalEval.targetPercent}%` : undefined}
+              progressPct={metrics.renalCoverage.pct}
+              tone={toneForTargetEval(renalEval.status)}
+              statusLabel={`DM2: ${metrics.minsalIndicators.renalDm2.pct}% · HTA: ${metrics.minsalIndicators.renalHta.pct}%`}
+              onClick={() =>
+                handleDrilldown({ label: 'Sin evaluación renal completa', renalIncomplete: true })
+              }
+            />
+            <KpiCard
+              title="Evaluación Pie Diabético Vigente"
+              value={`${metrics.footCoverage.pct}%`}
+              subValue={`${metrics.footCoverage.num} / ${metrics.footCoverage.den}`}
+              rightMeta={footEval.targetPercent ? `Meta ${footEval.targetPercent}%` : undefined}
+              progressPct={metrics.footCoverage.pct}
+              tone={toneForTargetEval(footEval.status)}
+              statusLabel="Tamizaje ulceración DM2"
+              onClick={() => handleDrilldown({ label: 'Pacientes con DM2', diagnosis: 'DM2' })}
+            />
+            <KpiCard
+              title="Tamizaje Retinopatía Diabética"
+              value={`${metrics.retinalCoverage.pct}%`}
+              subValue={`${metrics.retinalCoverage.num} / ${metrics.retinalCoverage.den}`}
+              progressPct={metrics.retinalCoverage.pct}
+              tone={metrics.retinalCoverage.pct >= 70 ? 'success' : 'warning'}
+              statusLabel="Retinografía / Oftalmología"
+              onClick={() => handleDrilldown({ label: 'Pacientes con DM2', diagnosis: 'DM2' })}
+            />
+            <KpiCard
+              title="Electrocardiogramas Vigentes (<=12m)"
+              value={`${metrics.ecgCoverage.pct}%`}
+              subValue={`${metrics.ecgCoverage.num} / ${metrics.ecgCoverage.den}`}
+              progressPct={metrics.ecgCoverage.pct}
+              tone="info"
+              statusLabel="Tarjetero + Enfermería 38320"
+              onClick={() => onNavigateModule('examenes')}
+            />
+          </div>
+
+          {/* Cobertura Podológica, Autocuidado, Multidisciplinario y Amputaciones */}
+          <Surface className="p-5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
+              Cobertura Preventiva Avanzada, Pie Diabético y Equipo Multidisciplinario
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+              Calculado con vigencia ≤ 12 meses (≤ 6 meses en control médico de descompensados) desde los 4 documentos de importación
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Podología DM2 (≤12m)</div>
+                <div className="text-lg font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1">
+                  {metrics.minsalIndicators.podologyDm2.pct}%
+                  <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                    ({metrics.minsalIndicators.podologyDm2.num}/{metrics.minsalIndicators.podologyDm2.den})
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-500 mt-1">
+                  Pie Alto/Máximo: {metrics.minsalIndicators.podologyHighRiskDm2.pct}% ({metrics.minsalIndicators.podologyHighRiskDm2.num}/{metrics.minsalIndicators.podologyHighRiskDm2.den})
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Autocuidado DM2 (≤12m)</div>
+                <div className="text-lg font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1">
+                  {metrics.minsalIndicators.diabeticEducationDm2.pct}%
+                  <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                    ({metrics.minsalIndicators.diabeticEducationDm2.num}/{metrics.minsalIndicators.diabeticEducationDm2.den})
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-500 mt-1">Enfermería · Educación paciente diabético</div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Control Nutricionista (≤12m)</div>
+                <div className="text-lg font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1">
+                  {metrics.minsalIndicators.multidisciplinaryNutDm2Obes.pct}%
+                  <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                    ({metrics.minsalIndicators.multidisciplinaryNutDm2Obes.num}/{metrics.minsalIndicators.multidisciplinaryNutDm2Obes.den})
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-500 mt-1">Sobre pacientes con DM2 u Obesidad</div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Control Médico Descomp. (≤6m)</div>
+                <div className="text-lg font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-1">
+                  {metrics.minsalIndicators.multidisciplinaryMedUncomp.pct}%
+                  <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                    ({metrics.minsalIndicators.multidisciplinaryMedUncomp.num}/{metrics.minsalIndicators.multidisciplinaryMedUncomp.den})
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-500 mt-1">Sobre HTA o DM2 fuera de meta</div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Amputaciones Pie Diabético</div>
+                <div className="text-lg font-mono font-bold text-rose-700 dark:text-rose-400 tabular-nums mt-1">
+                  {metrics.minsalIndicators.amputationsMinor + metrics.minsalIndicators.amputationsMajor + metrics.minsalIndicators.amputationsUnspecified}
+                  <span className="ml-1.5 text-[11px] font-normal text-slate-500">casos</span>
+                </div>
+                <div className="text-[10px] text-slate-500 mt-1">
+                  Menor: {metrics.minsalIndicators.amputationsMinor} · Mayor: {metrics.minsalIndicators.amputationsMajor}
+                  {metrics.minsalIndicators.amputationsUnspecified > 0 ? ` · S/E: ${metrics.minsalIndicators.amputationsUnspecified}` : ''}
+                </div>
+              </div>
+            </div>
+          </Surface>
         </div>
       )}
 
@@ -1455,7 +1958,7 @@ export function DashboardView({
               subValue={`${metrics.continuity.missedPatients} / ${metrics.activeUnderControl}`}
               tone="danger"
               statusLabel="Requieren gestión de rescate"
-              onClick={() => onDrilldownPatients({ label: 'Pacientes inasistentes', isMissedFollowUp: true })}
+              onClick={() => handleDrilldown({ label: 'Pacientes inasistentes', isMissedFollowUp: true })}
             />
             <KpiCard
               title="Controles Atrasados (>180 días)"
@@ -1483,6 +1986,36 @@ export function DashboardView({
             />
           </div>
 
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Surface className="p-4 flex items-center justify-between gap-3 border-l-4 border-l-amber-500">
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  En riesgo de pérdida de vigencia REM P4 (301–365 días sin control)
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Priorizar rescate telefónico o control antes de cumplir 12 meses sin atención
+                </p>
+              </div>
+              <span className="text-2xl font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                {metrics.minsalIndicators.remValidityRisk300}
+              </span>
+            </Surface>
+
+            <Surface className="p-4 flex items-center justify-between gap-3 border-l-4 border-l-rose-600">
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Fuera de vigencia anual REM P4 (&gt; 365 días sin control)
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Requieren rescate urgente o verificación administrativa de traslado / egreso
+                </p>
+              </div>
+              <span className="text-2xl font-mono font-bold text-rose-700 dark:text-rose-400 tabular-nums">
+                {metrics.minsalIndicators.remValidityExpired365}
+              </span>
+            </Surface>
+          </div>
+
           <Surface className="p-5">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-3">
               Motivos de Inasistencia Registrados
@@ -1508,24 +2041,24 @@ export function DashboardView({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <KpiCard
               title="Citas Programadas / Confirmadas"
-              value={`${Math.round((metrics.careDemand.scheduledAppointments / Math.max(1, appointments.length)) * 1000) / 10}%`}
-              subValue={`${metrics.careDemand.scheduledAppointments} / ${Math.max(1, appointments.length)}`}
+              value={`${Math.round((metrics.careDemand.scheduledAppointments / Math.max(1, scopedAppointments.length)) * 1000) / 10}%`}
+              subValue={`${metrics.careDemand.scheduledAppointments} / ${Math.max(1, scopedAppointments.length)}`}
               tone="success"
               statusLabel="Agenda activa asignada"
               onClick={() => onNavigateModule('agenda')}
             />
             <KpiCard
               title="Solicitudes Pendientes de Citación"
-              value={`${Math.round((metrics.careDemand.pendingAppointments / Math.max(1, appointments.length)) * 1000) / 10}%`}
-              subValue={`${metrics.careDemand.pendingAppointments} / ${Math.max(1, appointments.length)}`}
+              value={`${Math.round((metrics.careDemand.pendingAppointments / Math.max(1, scopedAppointments.length)) * 1000) / 10}%`}
+              subValue={`${metrics.careDemand.pendingAppointments} / ${Math.max(1, scopedAppointments.length)}`}
               tone="warning"
               statusLabel="En cola SOME / Validación"
               onClick={() => onNavigateModule('agenda')}
             />
             <KpiCard
               title="Atenciones Ejecutadas del Ciclo"
-              value={`${Math.round((metrics.careDemand.completedAppointments / Math.max(1, appointments.length)) * 1000) / 10}%`}
-              subValue={`${metrics.careDemand.completedAppointments} / ${Math.max(1, appointments.length)}`}
+              value={`${Math.round((metrics.careDemand.completedAppointments / Math.max(1, scopedAppointments.length)) * 1000) / 10}%`}
+              subValue={`${metrics.careDemand.completedAppointments} / ${Math.max(1, scopedAppointments.length)}`}
               tone="info"
               statusLabel="Registradas en flujo"
               onClick={() => onNavigateModule('programacion')}
@@ -1571,8 +2104,8 @@ export function DashboardView({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <KpiCard
               title="Incidencias de Calidad Abiertas"
-              value={`${Math.round((metrics.careDemand.dqOpenIssues / Math.max(1, dqIssues.length)) * 1000) / 10}%`}
-              subValue={`${metrics.careDemand.dqOpenIssues} / ${Math.max(1, dqIssues.length)}`}
+              value={`${Math.round((metrics.careDemand.dqOpenIssues / Math.max(1, scopedDqIssues.length)) * 1000) / 10}%`}
+              subValue={`${metrics.careDemand.dqOpenIssues} / ${Math.max(1, scopedDqIssues.length)}`}
               tone="warning"
               statusLabel="Requieren validación humana"
               onClick={() => onNavigateModule('calidad')}
@@ -1583,7 +2116,7 @@ export function DashboardView({
               subValue={`${metrics.careDemand.nonEvaluableRisk} / ${metrics.activeUnderControl}`}
               tone={metrics.careDemand.nonEvaluableRisk > 0 ? 'danger' : 'success'}
               statusLabel="Faltan variables críticas"
-              onClick={() => onDrilldownPatients({ label: 'Riesgo CV No evaluable', cvRisk: 'No evaluable' })}
+              onClick={() => handleDrilldown({ label: 'Riesgo CV No evaluable', cvRisk: 'No evaluable' })}
             />
             <KpiCard
               title="Pacientes Sin Sector Territorial"
@@ -1591,7 +2124,7 @@ export function DashboardView({
               subValue={`${metrics.careDemand.withoutSector} / ${metrics.activeUnderControl}`}
               tone={metrics.careDemand.withoutSector > 0 ? 'warning' : 'success'}
               statusLabel="Completar sectorización"
-              onClick={() => onDrilldownPatients({ label: 'Pacientes sin sector', withoutSector: true })}
+              onClick={() => handleDrilldown({ label: 'Pacientes sin sector', withoutSector: true })}
             />
           </div>
 
@@ -1600,7 +2133,7 @@ export function DashboardView({
               Últimas Incidencias Detectadas
             </h3>
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {dqIssues.map((dq) => (
+              {scopedDqIssues.map((dq) => (
                 <div key={dq.id} className="py-2.5 flex items-center justify-between gap-4 text-xs">
                   <div className="min-w-0">
                     <div className="font-medium text-slate-900 dark:text-slate-100">

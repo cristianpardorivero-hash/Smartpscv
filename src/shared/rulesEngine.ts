@@ -611,6 +611,102 @@ export const CLINICAL_RULES_SEED: ClinicalRule[] = [
       { version: '2023.1', updatedAt: '2026-02-01', updatedBy: 'Dirección Médica & Referente PSCV', changeNote: 'Cruce normativo OT PSCV + Vía Clínica DM2 + HEARTS.' },
     ],
   },
+  {
+    id: 'rule-no-hdl-pscv',
+    code: 'PSCV-LIP-01',
+    name: 'Meta secundaria de Colesterol No-HDL (Colesterol Total − HDL)',
+    description: 'Evalúa Colesterol No-HDL según OT PSCV MINSAL (<100 mg/dL en RCV Alto/Muy Alto, <130 en Moderado, <160 en Bajo), prioritario cuando Triglicéridos >= 200 mg/dL o falta LDL directo.',
+    ruleType: 'Clínica',
+    scope: 'Meta clínica individual',
+    documentId: 'doc-pscv-ot',
+    documentTitle: 'Orientación Técnica Programa de Salud Cardiovascular',
+    sectionRef: 'Cap. IV — Metas de Colesterol LDL y No-HDL',
+    version: '2023.1',
+    effectiveFrom: '2023-01-01',
+    validUntil: null,
+    targetPopulation: 'Pacientes activos con Colesterol Total y HDL registrados',
+    inputVariables: ['Colesterol-Total', 'Colesterol HDL (mg/dl)', 'Triglicéridos mg/dL', 'Riesgo Cardiovascular'],
+    conditionExpression: '(ColTotal - HDL) >= MetaNoHDL (100 Alto / 130 Moderado / 160 Bajo) && (TG >= 200 || sin LDL)',
+    exclusions: 'Cuidados paliativos exclusivos',
+    expectedOutcome: 'Detectar dislipidemia aterogénica residual por No-HDL elevado',
+    priority: 'Programable',
+    actionSuggested: 'Revisar terapia hipolipemiante y plan nutricional por Colesterol No-HDL fuera de meta',
+    status: 'Activa',
+    validatorName: 'Referente PSCV Hospital de Curepto',
+    validationDate: '2026-02-01',
+    isNormativelyValidated: true,
+    testCases: [
+      { id: 'tc-nohdl-1', label: 'No-HDL 142 mg/dL con TG 240 mg/dL (fuera de meta)', input: { age: 62, nonHdl: 142, tg: 240 }, expectedTriggered: true },
+      { id: 'tc-nohdl-2', label: 'No-HDL 92 mg/dL (en meta)', input: { age: 62, nonHdl: 92, tg: 140 }, expectedTriggered: false },
+    ],
+    versionHistory: [
+      { version: '2023.1', updatedAt: '2026-02-01', updatedBy: 'Referente PSCV Hospital de Curepto', changeNote: 'Cálculo automático Colesterol No-HDL desde perfil lipídico del Tarjetero.' },
+    ],
+  },
+  {
+    id: 'rule-canasta-ingreso',
+    code: 'PSCV-ING-01',
+    name: 'Canasta completa de Ingreso al Programa de Salud Cardiovascular',
+    description: 'Verifica que todo paciente registrado con Tipo de Atención = Ingreso (últimos 90 días) cuente con evaluación basal mínima: RCV estratificado, PA, perfil lipídico, glicemia/HbA1c, creatinina/VFGe, RAC, ECG y evaluación de pie si DM2.',
+    ruleType: 'Institucional',
+    scope: 'Meta institucional',
+    documentId: 'doc-pscv-ot',
+    documentTitle: 'Orientación Técnica Programa de Salud Cardiovascular',
+    sectionRef: 'Cap. III — Evaluación inicial de ingreso PSCV',
+    version: '2023.1',
+    effectiveFrom: '2023-01-01',
+    validUntil: null,
+    targetPopulation: 'Ingresos recientes al PSCV (<= 90 días)',
+    inputVariables: ['Tipo de Atención', 'Riesgo Cardiovascular', 'Perfil Lipídico', 'VFGe/RAC', 'ECG', 'Pie Diabético'],
+    conditionExpression: 'TipoAtención === "Ingreso" && faltan componentes de canasta basal',
+    exclusions: 'Traslados con evaluación completa reciente',
+    expectedOutcome: 'Completar exámenes y estratificación basal del ingreso PSCV',
+    priority: 'Preferente',
+    actionSuggested: 'Completar canasta de ingreso PSCV (laboratorio basal, ECG y estratificación RCV)',
+    status: 'Activa',
+    validatorName: 'Referente PSCV Hospital de Curepto',
+    validationDate: '2026-02-01',
+    isNormativelyValidated: true,
+    testCases: [
+      { id: 'tc-ing-1', label: 'Ingreso reciente con canasta incompleta', input: { age: 58, isAdmissionIncomplete: true }, expectedTriggered: true },
+      { id: 'tc-ing-2', label: 'Ingreso con canasta basal completa', input: { age: 58, isAdmissionIncomplete: false }, expectedTriggered: false },
+    ],
+    versionHistory: [
+      { version: '2023.1', updatedAt: '2026-02-01', updatedBy: 'Referente PSCV Hospital de Curepto', changeNote: 'Seguimiento de canasta de ingreso PSCV desde columna Tipo de Atención.' },
+    ],
+  },
+  {
+    id: 'rule-holter-seguimiento',
+    code: 'PSCV-HOLT-01',
+    name: 'Evaluación médica de resultados post Toma de Holter de Presión (MAPA)',
+    description: 'Detecta pacientes con Toma de Holter registrada en los últimos 60 días (Tarjetero o Procedimientos de Enfermería) que mantienen PA fuera de meta o no cuentan con control médico posterior para interpretar el examen.',
+    ruleType: 'Clínica',
+    scope: 'Meta clínica individual',
+    documentId: 'doc-hearts',
+    documentTitle: 'Estrategia HEARTS en las Américas — Vía Clínica HTA Chile',
+    sectionRef: 'Confirmación diagnóstica y seguimiento MAPA/Holter PA',
+    version: '2023.1',
+    effectiveFrom: '2023-06-01',
+    validUntil: null,
+    targetPopulation: 'Pacientes con Toma de Holter reciente (<= 60 días)',
+    inputVariables: ['Fecha Último Holter', 'Toma de Holter (Enfermería)', 'Controles Médicos'],
+    conditionExpression: 'Holter <= 60d sin control médico posterior o PA fuera de meta',
+    exclusions: 'Cuidados paliativos exclusivos',
+    expectedOutcome: 'Asegurar revisión médica oportuna del informe Holter de PA',
+    priority: 'Preferente',
+    actionSuggested: 'Agendar control médico para revisión de informe Holter de PA y ajuste HEARTS',
+    status: 'Activa',
+    validatorName: 'Dirección Médica & Referente PSCV',
+    validationDate: '2026-02-01',
+    isNormativelyValidated: true,
+    testCases: [
+      { id: 'tc-holt-1', label: 'Holter reciente pendiente de revisión médica', input: { age: 61, holterPendingReview: true }, expectedTriggered: true },
+      { id: 'tc-holt-2', label: 'Sin Holter pendiente de revisión', input: { age: 61, holterPendingReview: false }, expectedTriggered: false },
+    ],
+    versionHistory: [
+      { version: '2023.1', updatedAt: '2026-02-01', updatedBy: 'Dirección Médica & Referente PSCV', changeNote: 'Cruce Fecha Último Holter (Tarjetero) + Toma de Holter (Enfermería 38320).' },
+    ],
+  },
 ];
 
 export function daysBetween(dateIsoA: string, dateIsoB: string): number {
@@ -658,13 +754,69 @@ export function evaluateDM2Compensation(patient: Patient, cutDate: string): Comp
 }
 
 export function getLDLTarget(risk: RiskCategory, preventionType: 'Primaria' | 'Secundaria'): number {
-  if (preventionType === 'Secundaria' || risk === 'Muy Alto') return 70;
-  if (risk === 'Alto') return 100;
+  // Orientación Técnica PSCV MINSAL 2017 & REM P4 Fila 33:
+  // RCV Alto / Muy Alto / Prevención Secundaria: < 70 mg/dL; Moderado: < 100 mg/dL; Bajo: < 130 mg/dL
+  if (preventionType === 'Secundaria' || risk === 'Muy Alto' || risk === 'Alto') return 70;
+  if (risk === 'Moderado') return 100;
   return 130;
 }
 
+export function getNonHdlTarget(risk: RiskCategory, preventionType: 'Primaria' | 'Secundaria'): number {
+  // Meta secundaria OT PSCV MINSAL: LDL + 30 mg/dL (<100 Alto, <130 Moderado, <160 Bajo)
+  return getLDLTarget(risk, preventionType) + 30;
+}
+
+export function computeNonHdlCholesterol(patient: Patient): {
+  value: number | null;
+  sampledAt: string | undefined;
+  target: number;
+  status: ExamClinicalStatus;
+} {
+  const total = getLatestLab(patient, 'ColesterolTotal');
+  const hdl = getLatestLab(patient, 'HDL');
+  const target = getNonHdlTarget(patient.cvRisk.recordedRisk, patient.cvRisk.preventionType);
+  if (!total || total.valueNumeric === null || !hdl || hdl.valueNumeric === null) {
+    return { value: null, sampledAt: undefined, target, status: 'No evaluable' };
+  }
+  const value = Math.round((total.valueNumeric - hdl.valueNumeric) * 10) / 10;
+  const sampledAt = total.sampledAt >= hdl.sampledAt ? total.sampledAt : hdl.sampledAt;
+  return {
+    value,
+    sampledAt,
+    target,
+    status: value < target ? 'Dentro de meta' : 'Fuera de meta',
+  };
+}
+
+export function isPatientType1Diabetes(patient: Patient): boolean {
+  if (patient.isType1Diabetes) return true;
+  if (patient.diagnoses.some((d) => d.isActive && d.conditionCode.trim().toUpperCase().startsWith('E10'))) {
+    return true;
+  }
+  for (const col of ['Diagnostico 1 (CIE10)', 'Diagnostico 2 (CIE10)', 'Diagnostico 3 (CIE10)']) {
+    const val = String(patient.capturedColumns?.[col]?.value ?? '').trim().toUpperCase();
+    if (val.startsWith('E10')) return true;
+  }
+  return false;
+}
+
+export function getExpectedControlIntervalDays(patient: Patient): number {
+  const highRisk =
+    patient.cvRisk.recordedRisk === 'Alto' ||
+    patient.cvRisk.recordedRisk === 'Muy Alto' ||
+    patient.ecicep.stratum === 'G3' ||
+    patient.htaCompensated === 'No compensado' ||
+    patient.dm2Compensated === 'No compensado';
+  if (highRisk) return 90;
+  const moderateRisk =
+    patient.cvRisk.recordedRisk === 'Moderado' || patient.ecicep.stratum === 'G2';
+  if (moderateRisk) return 180;
+  return 270;
+}
+
 export function evaluateLDLCompensation(patient: Patient, cutDate: string): CompensationStatus {
-  const hasDyslip = patient.diagnoses.some((d) => d.category === 'Dislipidemia' && d.isActive) ||
+  const hasDyslip =
+    patient.diagnoses.some((d) => d.category === 'Dislipidemia' && d.isActive) ||
     patient.cvRisk.recordedRisk === 'Alto' ||
     patient.cvRisk.recordedRisk === 'Muy Alto';
   if (!hasDyslip) return 'No aplica';
@@ -1078,18 +1230,23 @@ export function recalculateCVRisk(patient: Patient, recordedRisk: RiskCategory):
   let recalculated: RiskCategory = 'Moderado';
   let preventionType: 'Primaria' | 'Secundaria' = 'Primaria';
 
+  const hasCapturedNephro = isCapturedColumnTruthy(patient, ['Nefropatía']);
+  const hasCapturedRetino = isCapturedColumnTruthy(patient, ['Retinopatía Diabética']);
+
   if (hasSecondaryEvent) {
     recalculated = 'Muy Alto';
     preventionType = 'Secundaria';
-  } else if (['G4', 'G5'].includes(renal.gStage) || (hasDM2 && renal.aStage === 'A3')) {
+  } else if (['G4', 'G5'].includes(renal.gStage) || (hasDM2 && (renal.aStage === 'A3' || hasCapturedRetino))) {
     recalculated = 'Muy Alto';
   } else if (
     hasDM2 ||
+    hasCapturedNephro ||
     renal.gStage === 'G3a' ||
     renal.gStage === 'G3b' ||
+    renal.aStage === 'A2' ||
     renal.aStage === 'A3' ||
-    (latestVital?.pas ?? 0) >= 160 ||
-    (latestVital?.pad ?? 0) >= 100 ||
+    (latestVital?.pas ?? 0) >= 180 ||
+    (latestVital?.pad ?? 0) >= 110 ||
     (latestChol?.valueNumeric ?? 0) >= 280 ||
     (latestLdl?.valueNumeric ?? 0) >= 190
   ) {
@@ -1191,31 +1348,117 @@ export function generatePatientNeeds(
       isCapturedColumnTruthy(patient, ['Paciente pertenece a Programa de Cuidados Paliativos'])
   );
 
-  // 1. HTA Check (including immediate protocol check for severe BP >= 180/110)
+  const activeMedsAll = patient.medications.filter((m) => !m.endedAt);
+  const antihypertensiveCountAll = activeMedsAll.filter((m) =>
+    /enalapril|losart|valsart|ramipril|captopril|amlodipino|hidroclorotiazida|antihipertens|hearts|nifedipino|atenolol|carvedilol/i.test(
+      `${m.drugName} ${m.activeIngredient} ${m.heartsStep ?? ''}`
+    )
+  ).length;
+  const hasTarjAntiHta =
+    antihypertensiveCountAll > 0 ||
+    isCapturedColumnTruthy(patient, ['Enalapril, Losartán', 'Otros Antihipertensivos']);
+  const hasDualAntiHta =
+    antihypertensiveCountAll >= 2 ||
+    (isCapturedColumnTruthy(patient, ['Enalapril, Losartán']) &&
+      isCapturedColumnTruthy(patient, ['Otros Antihipertensivos']));
+  const hasHTA = patient.diagnoses.some((d) => d.category === 'HTA' && d.isActive);
+
+  // 1. HTA Check (Crisis >=180/110, Etapa 2 >=160/100 HEARTS 2 semanas, sin terapia o descompensada)
   const latestVital = [...patient.vitals].sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0];
   if (latestVital?.pas && latestVital?.pad && (latestVital.pas >= 180 || latestVital.pad >= 110)) {
     addNeed(
       'PSCV-HTA-01',
       'Evaluación HTA Crisis/Severa',
-      `Presión arterial registrada ${latestVital.pas}/${latestVital.pad} mmHg supera umbral de seguridad.`,
+      `Presión arterial registrada ${latestVital.pas}/${latestVital.pad} mmHg supera umbral de seguridad (>= 180/110 mmHg).`,
       cutDate,
       'Evaluación inmediata conforme a protocolo'
     );
-  } else if (!isPalliative && patient.htaCompensated === 'No compensado') {
+  } else if (
+    !isPalliative &&
+    hasHTA &&
+    latestVital?.pas !== null &&
+    latestVital?.pad !== null &&
+    ((latestVital?.pas ?? 0) >= 160 || (latestVital?.pad ?? 0) >= 100)
+  ) {
+    const therapyGapNote = !hasTarjAntiHta
+      ? ' Sin antihipertensivos consignados.'
+      : !hasDualAntiHta
+      ? ' En monoterapia: evaluar terapia combinada HEARTS.'
+      : '';
     addNeed(
       'PSCV-HTA-01',
-      'Revisión HTA descompensada',
-      `Última PA ${latestVital?.pas ?? '--'}/${latestVital?.pad ?? '--'} mmHg fuera de meta terapéutica.`,
-      addDaysIso(cutDate, 14)
+      'HTA Etapa 2 severa (PA >= 160/100) — Intensificación HEARTS',
+      `Última PA ${latestVital?.pas ?? '--'}/${latestVital?.pad ?? '--'} mmHg (trazador HEARTS/REM P4 F78): control en 2 semanas.${therapyGapNote}`,
+      addDaysIso(cutDate, 14),
+      'Alta prioridad'
+    );
+  } else if (!isPalliative && patient.htaCompensated === 'No compensado') {
+    const noMedsNote = !hasTarjAntiHta ? ' Sin terapia antihipertensiva registrada en Tarjetero.' : '';
+    addNeed(
+      'PSCV-HTA-01',
+      !hasTarjAntiHta ? 'HTA descompensada sin antihipertensivos' : 'Revisión HTA descompensada',
+      `Última PA ${latestVital?.pas ?? '--'}/${latestVital?.pad ?? '--'} mmHg fuera de meta terapéutica.${noMedsNote}`,
+      addDaysIso(cutDate, 14),
+      !hasTarjAntiHta ? 'Alta prioridad' : undefined
     );
   }
 
-  // 2. DM2 Check (ECICEP palliative adaptation avoids intensive glycemic targets >= 8.5%)
+  // 2. DM2 / DM1 Check (Glicemia crítica, Hipoglicemia / Sobretratamiento >=80a, HbA1c >=9 sin insulina, vigencia)
   const hasDM2 = patient.diagnoses.some((d) => d.category === 'DM2' && d.isActive);
+  const isDm1 = isPatientType1Diabetes(patient);
+  const latestGlic = getLatestLab(patient, 'Glicemia');
+  const latestGlicPost = getLatestLab(patient, 'GlicemiaPostprandial');
+  const hasInsulinActive =
+    activeMedsAll.some((m) => /insulina|nph|glargina|cristalina/i.test(`${m.drugName} ${m.activeIngredient}`)) ||
+    isCapturedColumnTruthy(patient, ['Insulina']);
+  const hasOralHypoActive =
+    activeMedsAll.some((m) =>
+      /metformina|glibenclamida|glimepirida|hipoglicemiant|sitagliptina|empagliflozina/i.test(
+        `${m.drugName} ${m.activeIngredient}`
+      )
+    ) || isCapturedColumnTruthy(patient, ['Hipoglicemiantes Orales']);
+  const recurrentHypoTarj = isCapturedColumnTruthy(patient, ['Hipoglicemia (3 Episodios en 1 año)']);
+
   if (hasDM2) {
     const hba1c = getLatestLab(patient, 'HbA1c');
     const validity = computeExamValidity(hba1c?.sampledAt, cutDate, patient.dm2Compensated === 'No compensado' ? 6 : 12);
-    if (isPalliative) {
+    const acuteCriticalLow = latestGlic?.valueNumeric !== null && latestGlic?.valueNumeric !== undefined && latestGlic.valueNumeric < 70;
+    const acuteCriticalHigh =
+      (latestGlic?.valueNumeric ?? 0) >= 250 || (latestGlicPost?.valueNumeric ?? 0) >= 250;
+
+    if (acuteCriticalLow || (latestGlic?.valueNumeric ?? 0) >= 300) {
+      addNeed(
+        'PSCV-DM2-01',
+        acuteCriticalLow ? 'Hipoglicemia aguda (< 70 mg/dL)' : 'Hiperglicemia severa (>= 300 mg/dL)',
+        acuteCriticalLow
+          ? `Glicemia registrada en ${latestGlic!.valueNumeric} mg/dL (< 70 mg/dL): evaluar ajuste inmediato de esquema hipoglicemiante.`
+          : `Glicemia crítica de ${latestGlic!.valueNumeric} mg/dL: requiere evaluación médica prioritaria.`,
+        cutDate,
+        'Evaluación inmediata conforme a protocolo'
+      );
+    } else if (recurrentHypoTarj) {
+      addNeed(
+        'PSCV-DM2-01',
+        'Hipoglicemias recurrentes (3+ episodios/año) — Ajuste terapéutico',
+        'Tarjetero consigna Hipoglicemia recurrente (>= 3 episodios en 1 año): priorizar revisión de esquema y metas seguras.',
+        addDaysIso(cutDate, 7),
+        'Alta prioridad'
+      );
+    } else if (
+      patient.age >= 80 &&
+      hba1c?.valueNumeric !== null &&
+      hba1c?.valueNumeric !== undefined &&
+      hba1c.valueNumeric < 7.0 &&
+      (hasInsulinActive || hasOralHypoActive)
+    ) {
+      addNeed(
+        'PSCV-DM2-01',
+        'Riesgo de sobretratamiento e hipoglicemia en Adulto Mayor (>=80a)',
+        `Paciente de ${patient.age} años con HbA1c ${hba1c.valueNumeric}% (< 7.0%) bajo terapia hipoglicemiante/insulina: evaluar desintensificación según Vía Clínica DM2 MINSAL.`,
+        addDaysIso(cutDate, 15),
+        'Alta prioridad'
+      );
+    } else if (isPalliative) {
       if ((hba1c?.valueNumeric ?? 0) >= 8.5) {
         addNeed(
           'PSCV-DM2-01',
@@ -1225,13 +1468,35 @@ export function generatePatientNeeds(
           'Preferente'
         );
       }
+    } else if ((hba1c?.valueNumeric ?? 0) >= 9.0) {
+      addNeed(
+        'PSCV-DM2-01',
+        !hasInsulinActive
+          ? 'DM2 descompensación severa (HbA1c >= 9%) — Evaluar insulinoterapia'
+          : 'DM2 descompensación severa (HbA1c >= 9%) en insulinoterapia',
+        `HbA1c ${hba1c?.valueNumeric}% (trazador REM P4 F56)${isDm1 ? ' · DM Tipo 1 (E10)' : ''}: ${
+          !hasInsulinActive
+            ? 'sin insulina registrada, evaluar intensificación urgente según Vía Clínica DM2.'
+            : 'revisar titulación de insulina, adherencia y control en 1–3 meses.'
+        }`,
+        addDaysIso(cutDate, 10),
+        'Alta prioridad'
+      );
+    } else if (acuteCriticalHigh) {
+      addNeed(
+        'PSCV-DM2-01',
+        'Hiperglicemia relevante (>= 250 mg/dL)',
+        `Glicemia ${latestGlic?.valueNumeric ?? '--'} mg/dL / Postprandial ${latestGlicPost?.valueNumeric ?? '--'} mg/dL: evaluar control metabólico.`,
+        addDaysIso(cutDate, 10),
+        'Alta prioridad'
+      );
     } else if (patient.dm2Compensated === 'No compensado') {
       addNeed(
         'PSCV-DM2-01',
-        'Control DM2 fuera de meta',
-        `HbA1c ${hba1c?.valueNumeric ?? '--'}% supera meta individualizada.`,
+        isDm1 ? 'Control DM1 (E10) fuera de meta' : 'Control DM2 fuera de meta',
+        `HbA1c ${hba1c?.valueNumeric ?? '--'}% supera meta individualizada.${isDm1 ? ' Requiere coordinación especialista GES DM1.' : ''}`,
         addDaysIso(cutDate, 15),
-        (hba1c?.valueNumeric ?? 0) >= 9.0 ? 'Alta prioridad' : 'Preferente'
+        isDm1 ? 'Alta prioridad' : 'Preferente'
       );
     } else if (validity === 'Vencido' || validity === 'Sin registro') {
       addNeed(
@@ -1334,6 +1599,14 @@ export function generatePatientNeeds(
         'Preferente'
       );
     }
+  } else if (hasDM2 && !patient.foot && !isPalliative) {
+    addNeed(
+      'PSCV-PIE-01',
+      'Evaluación anual de Pie Diabético sin registro',
+      'Paciente DM2 bajo control sin pauta de estimación de riesgo de ulceración del pie registrada (requisito obligatorio OT Pie Diabético MINSAL / REM P4).',
+      addDaysIso(cutDate, 20),
+      'Preferente'
+    );
   } else if (patient.venousUlcerActive || isCapturedColumnTruthy(patient, ['Ulcera Venosa Activa'])) {
     addNeed(
       'PSCV-PIE-01',
@@ -1344,9 +1617,17 @@ export function generatePatientNeeds(
     );
   }
 
-  // 5. Retinopatía
-  if (!isPalliative && hasDM2 && patient.retinal) {
-    if (
+  // 5. Retinopatía (incluye pacientes DM2 sin registro previo)
+  if (!isPalliative && hasDM2) {
+    if (!patient.retinal) {
+      addNeed(
+        'PSCV-RET-01',
+        'Tamizaje Retinopatía Diabética sin registro',
+        'Paciente DM2 sin registro de Fondo de Ojo / Retinografía en Tarjetero: gestionar tamizaje anual vigente.',
+        addDaysIso(cutDate, 30),
+        'Programable'
+      );
+    } else if (
       patient.retinal.status === 'Pendiente de indicación' ||
       (patient.retinal.nextDueAt && patient.retinal.nextDueAt < cutDate)
     ) {
@@ -1385,15 +1666,38 @@ export function generatePatientNeeds(
     }
   }
 
-  // 7. Valoración Nutricional MINSAL (<65 vs >=65) & Dislipidemia severa
+  // 7. Valoración Nutricional MINSAL (<65 vs >=65), Hipoalbuminemia & Dislipidemia severa
   const nutEval = evaluateNutritionalStatus(patient);
   const latestTg = getLatestLab(patient, 'Trigliceridos');
+  const latestAlbumina = getLatestLab(patient, 'Albumina');
+  const hasActiveUlcerAny = Boolean(
+    patient.foot?.skinStatus === 'Lesión activa' ||
+      patient.foot?.lesions.some((l) => l.findingType === 'Úlcera activa') ||
+      patient.venousUlcerActive ||
+      isCapturedColumnTruthy(patient, ['Ulcera Activa Pie Diabético', 'Ulcera Venosa Activa'])
+  );
+  const hasRenalAlterationForAlb =
+    ['G3a', 'G3b', 'G4', 'G5'].includes(patient.renal.gStage) || ['A2', 'A3'].includes(patient.renal.aStage);
+
   if ((latestTg?.valueNumeric ?? 0) >= 500) {
     addNeed(
       'PSCV-NUT-01',
       'Hipertrigliceridemia severa (TG >= 500 mg/dL)',
       `Triglicéridos en ${latestTg!.valueNumeric} mg/dL: riesgo de pancreatitis; requiere intervención nutricional y farmacológica.`,
       addDaysIso(cutDate, 7),
+      'Alta prioridad'
+    );
+  } else if (
+    latestAlbumina?.valueNumeric !== null &&
+    latestAlbumina?.valueNumeric !== undefined &&
+    latestAlbumina.valueNumeric < 3.5 &&
+    (hasRenalAlterationForAlb || hasActiveUlcerAny)
+  ) {
+    addNeed(
+      'PSCV-NUT-01',
+      'Hipoalbuminemia (< 3.5 g/dL) en ERC o úlcera activa',
+      `Albúmina sérica ${latestAlbumina.valueNumeric} g/dL: marcador de riesgo nutricional/síndrome nefrótico o retraso de cicatrización.`,
+      addDaysIso(cutDate, 10),
       'Alta prioridad'
     );
   } else if (patient.age >= 65 && nutEval.category === 'Bajo peso') {
@@ -1416,6 +1720,25 @@ export function generatePatientNeeds(
       addDaysIso(cutDate, 30),
       'Programable'
     );
+  }
+
+  // 7b. Colesterol No-HDL fuera de meta (OT PSCV MINSAL, clave en TG >= 200 o sin LDL)
+  if (!isPalliative) {
+    const nonHdl = computeNonHdlCholesterol(patient);
+    const ldlLab = getLatestLab(patient, 'LDL');
+    if (
+      nonHdl.value !== null &&
+      nonHdl.status === 'Fuera de meta' &&
+      ((latestTg?.valueNumeric ?? 0) >= 200 || !ldlLab)
+    ) {
+      addNeed(
+        'PSCV-LIP-01',
+        'Colesterol No-HDL fuera de meta MINSAL',
+        `Colesterol No-HDL ${nonHdl.value} mg/dL >= meta < ${nonHdl.target} mg/dL (TG ${latestTg?.valueNumeric ?? '--'} mg/dL).`,
+        addDaysIso(cutDate, 30),
+        'Programable'
+      );
+    }
   }
 
   // 8. Factores conductuales: Tabaquismo (5A) y Sedentarismo
@@ -1494,12 +1817,69 @@ export function generatePatientNeeds(
     }
   }
 
-  // 10. Inasistencia / Continuidad
-  if (patient.isMissedFollowUp) {
+  // 9b. Canasta de Ingreso PSCV (Tipo de Atención = Ingreso en últimos 90 días)
+  const rawAttnType = normalizeSimpleText(patient.capturedColumns?.['Tipo de Atención']?.value);
+  const isRecentAdmission =
+    (patient.lastAttentionType === 'Ingreso' || rawAttnType.includes('ingreso')) &&
+    (daysBetween(patient.enrolledAt.slice(0, 10), cutDate) <= 90 ||
+      daysBetween(patient.lastContactAt.slice(0, 10), cutDate) <= 90);
+  if (!isPalliative && isRecentAdmission) {
+    const missingBasket: string[] = [];
+    if (patient.cvRisk.recordedRisk === 'No evaluable') missingBasket.push('estratificación RCV');
+    if (!getLatestLab(patient, 'LDL') && !getLatestLab(patient, 'ColesterolTotal')) missingBasket.push('perfil lipídico');
+    if (!getLatestLab(patient, 'Glicemia') && !getLatestLab(patient, 'HbA1c')) missingBasket.push('glicemia/HbA1c');
+    if (patient.renal.gStage === 'Sin dato' || patient.renal.aStage === 'Sin dato') missingBasket.push('VFGe/RAC');
+    if (!patient.ecgLastAt) missingBasket.push('ECG basal');
+    if (hasDM2 && !patient.foot) missingBasket.push('evaluación Pie Diabético');
+    if (missingBasket.length > 0) {
+      addNeed(
+        'PSCV-ING-01',
+        'Canasta de Ingreso PSCV incompleta',
+        `Ingreso reciente sin completar: ${missingBasket.join(', ')}.`,
+        addDaysIso(cutDate, 15),
+        'Preferente'
+      );
+    }
+  }
+
+  // 9c. Seguimiento médico post Toma de Holter de PA (<= 60 días)
+  if (!isPalliative && patient.holterLastAt) {
+    const holterDays = daysBetween(patient.holterLastAt, cutDate);
+    if (holterDays >= 0 && holterDays <= 60) {
+      const hasPostHolterMedControl = (patient.encounters || []).some(
+        (e) =>
+          (e.encounterType === 'Médico' || normalizeSimpleText(e.professionalRole).includes('medic')) &&
+          e.encounterDate.slice(0, 10) > patient.holterLastAt!.slice(0, 10)
+      );
+      if (!hasPostHolterMedControl || patient.htaCompensated === 'No compensado') {
+        addNeed(
+          'PSCV-HOLT-01',
+          'Revisión médica de resultado Holter de PA (MAPA)',
+          `Toma de Holter registrada el ${patient.holterLastAt} (${holterDays} d) sin control médico posterior o con PA fuera de meta.`,
+          addDaysIso(cutDate, 10),
+          'Preferente'
+        );
+      }
+    }
+  }
+
+  // 10. Inasistencia / Continuidad (frecuencia diferenciada por riesgo + alerta pérdida vigencia REM > 300d)
+  if (patient.daysSinceLastControl > 300) {
+    addNeed(
+      'PSCV-CONT-01',
+      patient.daysSinceLastControl > 365
+        ? 'Pérdida de vigencia estadística REM (> 12 meses sin control)'
+        : 'Riesgo de pérdida de vigencia REM (> 300 días sin control)',
+      `Último control hace ${patient.daysSinceLastControl} días (riesgo ${patient.cvRisk.recordedRisk}). Rescate prioritario antes de cierre REM P4.`,
+      addDaysIso(cutDate, 5),
+      'Alta prioridad'
+    );
+  } else if (patient.isMissedFollowUp) {
+    const expectedInterval = getExpectedControlIntervalDays(patient);
     addNeed(
       'PSCV-CONT-01',
       'Rescate de paciente inasistente',
-      `Atraso de ${patient.daysSinceLastControl} días desde último control sin próxima cita vigente.`,
+      `Atraso de ${patient.daysSinceLastControl} días desde último control (frecuencia esperada <= ${expectedInterval}d para RCV ${patient.cvRisk.recordedRisk} / ${patient.ecicep.stratum}).`,
       addDaysIso(cutDate, 7),
       patient.cvRisk.recordedRisk === 'Muy Alto' || patient.cvRisk.recordedRisk === 'Alto'
         ? 'Alta prioridad'
@@ -1698,25 +2078,245 @@ function matchCriterion(p: Patient, c: CohortCriterion, cutDate: string): boolea
       const usesMed = matchesActiveMedication(p, c.value);
       return c.operator === 'NOT_EQUALS' ? !usesMed : usesMed;
     }
+    case 'heartsProtocol': {
+      const hasHearts =
+        isCapturedColumnTruthy(p, ['Usando Protocolo Hearts.', 'Usando Protocolo Hearts']) ||
+        p.medications.some((m) => !m.endedAt && Boolean(m.heartsStep));
+      return String(hasHearts) === c.value;
+    }
+    case 'severeBp160_100': {
+      const v = [...(p.vitals || [])]
+        .filter((x) => x.pas !== null && x.pad !== null)
+        .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0];
+      const isSevere = Boolean(v && ((v.pas ?? 0) >= 160 || (v.pad ?? 0) >= 100));
+      return String(isSevere) === c.value;
+    }
+    case 'hba1cGe9': {
+      const hb = getLatestLab(p, 'HbA1c');
+      const isGe9 = Boolean(hb && hb.valueNumeric !== null && hb.valueNumeric >= 9.0);
+      return String(isGe9) === c.value;
+    }
+    case 'ecgValidity': {
+      const v = computeExamValidity(p.ecgLastAt ?? undefined, cutDate, 12);
+      if (c.operator === 'MISSING') return v === 'Sin registro';
+      if (c.operator === 'EXPIRED') return v === 'Vencido';
+      if (c.operator === 'VALID') return v === 'Vigente';
+      return v === c.value;
+    }
+    case 'hasHolter': {
+      const hasH = Boolean(p.holterLastAt);
+      return String(hasH) === c.value;
+    }
+    case 'footRiskCategory': {
+      const cat = p.foot?.riskCategory ?? 'No evaluado';
+      return c.operator === 'NOT_EQUALS' ? cat !== c.value : cat === c.value;
+    }
+    case 'podologyValidity': {
+      const v = computeExamValidity(p.foot?.podologyDate ?? undefined, cutDate, 12);
+      if (c.operator === 'MISSING') return v === 'Sin registro';
+      if (c.operator === 'EXPIRED') return v === 'Vencido';
+      if (c.operator === 'VALID') return v === 'Vigente';
+      return v === c.value;
+    }
+    case 'smoking': {
+      const isSmk = Boolean(p.smoking || isCapturedColumnTruthy(p, ['Tabaquismo']));
+      return String(isSmk) === c.value;
+    }
+    case 'sedentary': {
+      const isSed = Boolean(p.sedentary || isCapturedColumnTruthy(p, ['Sedentarismo']));
+      return String(isSed) === c.value;
+    }
+    case 'nutritionalCategory': {
+      const cat = evaluateNutritionalStatus(p).category;
+      return c.operator === 'NOT_EQUALS' ? cat !== c.value : cat === c.value;
+    }
+    case 'waistRisk': {
+      const wRisk = evaluateNutritionalStatus(p).waistRisk;
+      return String(wRisk) === c.value;
+    }
+    case 'recurrentHypoglycemia': {
+      const hasHypo = isCapturedColumnTruthy(p, ['Hipoglicemia (3 Episodios en 1 año)']);
+      return String(hasHypo) === c.value;
+    }
+    case 'palliativeCare': {
+      const isPal = Boolean(
+        p.palliativeCare || isCapturedColumnTruthy(p, ['Paciente pertenece a Programa de Cuidados Paliativos'])
+      );
+      return String(isPal) === c.value;
+    }
+    case 'homeboundCare': {
+      const isDom = Boolean(
+        p.homeboundCare || (p.encounters || []).some((e) => e.modality === 'Domiciliaria')
+      );
+      return String(isDom) === c.value;
+    }
+    case 'indigenous': {
+      const isInd = isCapturedColumnTruthy(p, [
+        'El usuario se considera Perteneciente a algún Pueblo Indígena u originario',
+      ]);
+      return String(isInd) === c.value;
+    }
+    case 'migrant': {
+      const isMig = isCapturedColumnTruthy(p, ['Población Migrante']);
+      return String(isMig) === c.value;
+    }
+    case 'fonasaClass': {
+      const val = normalizeSimpleText(p.capturedColumns?.['Clasificación Beneficiario Fonasa']?.value || p.ecicep.supportNetwork);
+      const target = normalizeSimpleText(c.value);
+      if (target === 'a-b') {
+        const hit = /\b(a|b)\b|tramo a|tramo b|fonasa a|fonasa b/.test(val);
+        return c.operator === 'NOT_EQUALS' ? !hit : hit;
+      }
+      if (target === 'c-d') {
+        const hit = /\b(c|d)\b|tramo c|tramo d|fonasa c|fonasa d/.test(val);
+        return c.operator === 'NOT_EQUALS' ? !hit : hit;
+      }
+      const exactHit = val === target || val.includes(`tramo ${target}`) || val.includes(`fonasa ${target}`);
+      return c.operator === 'NOT_EQUALS' ? !exactHit : exactHit;
+    }
+    case 'attentionType': {
+      const raw = normalizeSimpleText(p.capturedColumns?.['Tipo de Atención']?.value);
+      const att = p.lastAttentionType || (raw.includes('ingreso') ? 'Ingreso' : 'Control');
+      return c.operator === 'NOT_EQUALS' ? att !== c.value : att === c.value;
+    }
+    case 'dm1Flag': {
+      return String(isPatientType1Diabetes(p)) === c.value;
+    }
+    case 'remExpiryRisk': {
+      const atRisk = p.daysSinceLastControl > 300;
+      return String(atRisk) === c.value;
+    }
     default:
       return true;
   }
 }
 
+export interface PatientDataQualityAudit {
+  issueType: DataQualityIssue['issueType'];
+  severity: DataQualityIssue['severity'];
+  description: string;
+}
+
+export function auditPatientDataQuality(patient: Patient): PatientDataQualityAudit[] {
+  const issues: PatientDataQualityAudit[] = [];
+
+  // 1. Subestimación de RCV en Tarjetero (DM2, IAM, ACV, EAP, IC o ERC G3a-G5/A2-A3 registrados como Bajo o Moderado)
+  const recRisk = patient.cvRisk.recordedRisk;
+  const calcRisk = patient.cvRisk.recalculatedRisk;
+  if (
+    (recRisk === 'Bajo' || recRisk === 'Moderado') &&
+    (calcRisk === 'Alto' || calcRisk === 'Muy Alto')
+  ) {
+    issues.push({
+      issueType: 'Evaluación pendiente de validación',
+      severity: 'Alta',
+      description: `Subestimación de RCV en Tarjetero: registrado "${recRisk}", pero por criterios directos MINSAL corresponde a "${calcRisk}" (${patient.cvRisk.factorsConsidered.slice(0, 3).join(', ')}).`,
+    });
+  }
+
+  // 2. Sub-estratificación ECICEP (G0/G1 con >=2 patologías crónicas, o <G3 con >=5 patologías)
+  const activeChronicCount = patient.diagnoses.filter((d) => d.isActive).length;
+  if ((patient.ecicep.stratum === 'G0' || patient.ecicep.stratum === 'G1') && activeChronicCount >= 2) {
+    issues.push({
+      issueType: 'Evaluación pendiente de validación',
+      severity: activeChronicCount >= 5 ? 'Alta' : 'Media',
+      description: `Sub-estratificación ECICEP: paciente registrado como ${patient.ecicep.stratum} con ${activeChronicCount} patologías crónicas activas (Marco Operativo ECICEP sugiere ${activeChronicCount >= 5 ? 'G3' : 'G2 o superior'}).`,
+    });
+  } else if (patient.ecicep.stratum === 'G2' && activeChronicCount >= 5) {
+    issues.push({
+      issueType: 'Evaluación pendiente de validación',
+      severity: 'Media',
+      description: `Posible sub-estratificación ECICEP: paciente registrado como G2 con ${activeChronicCount} condiciones crónicas activas (evaluar recategorización a G3).`,
+    });
+  }
+
+  // 3. Contradicción columna "Sin Complicaciones" vs complicaciones registradas
+  const hasSinComp = isCapturedColumnTruthy(patient, ['Sin Complicaciones']);
+  const hasAnyComplication =
+    patient.diagnoses.some((d) => d.isActive && ['IAM', 'ACV', 'EAP', 'IC', 'ERC'].includes(d.category)) ||
+    Boolean(patient.foot?.ulcerHistory || patient.foot?.amputationHistory || patient.foot?.skinStatus === 'Lesión activa') ||
+    isCapturedColumnTruthy(patient, [
+      'Retinopatía Diabética',
+      'Nefropatía',
+      'Antecedentes de Infarto (IAM)',
+      'Accidente Cerebro Vascular Isquémico',
+      'Accidente Cerebro Vascular Hemorragico',
+      'Ulcera Activa Pie Diabético',
+      'Paciente Amputado Pie Diabético',
+    ]);
+  if (hasSinComp && hasAnyComplication) {
+    issues.push({
+      issueType: 'Evaluación pendiente de validación',
+      severity: 'Media',
+      description:
+        'Contradicción "Sin Complicaciones": la ficha consigna "Sin Complicaciones" pero registra eventos cardiovasculares, microvasculares o de pie diabético activos.',
+    });
+  }
+
+  return issues;
+}
+
+export interface RatioMetric {
+  num: number;
+  den: number;
+  pct: number;
+}
+
+export interface EquityCompensationRow {
+  group: string;
+  activeCount: number;
+  htaNum: number;
+  htaDen: number;
+  htaPct: number;
+  dm2Num: number;
+  dm2Den: number;
+  dm2Pct: number;
+}
+
+export interface MinsalDashboardIndicators {
+  htaUnder80: RatioMetric;
+  hta80Plus: RatioMetric;
+  htaSevere160_100: RatioMetric;
+  dm2Under80: RatioMetric;
+  dm280Plus: RatioMetric;
+  dm2SevereHba1c9: RatioMetric;
+  dm2TripleTarget: RatioMetric;
+  dm2InsulinControlled: RatioMetric;
+  heartsCoverage: RatioMetric;
+  secPrevAas: RatioMetric;
+  secPrevStatin: RatioMetric;
+  dm2ErcIecaAra: RatioMetric;
+  renalDm2: RatioMetric;
+  renalHta: RatioMetric;
+  podologyDm2: RatioMetric;
+  podologyHighRiskDm2: RatioMetric;
+  diabeticEducationDm2: RatioMetric;
+  amputationsMinor: number;
+  amputationsMajor: number;
+  amputationsUnspecified: number;
+  multidisciplinaryNutDm2Obes: RatioMetric;
+  multidisciplinaryMedUncomp: RatioMetric;
+  remValidityRisk300: number;
+  remValidityExpired365: number;
+  dm1Count: number;
+  nonHdlOutOfTarget: RatioMetric;
+  equityBreakdown: EquityCompensationRow[];
+}
+
 export interface DashboardSnapshot {
   totalHistorical: number;
   activeUnderControl: number;
-  hta: { num: number; den: number; pct: number };
-  dm2: { num: number; den: number; pct: number };
-  ldl: { num: number; den: number; pct: number };
-  multifactorial: { num: number; den: number; pct: number };
-  renalCoverage: { num: number; den: number; pct: number };
-  hba1cValidity: { num: number; den: number; pct: number };
-  lipidValidity: { num: number; den: number; pct: number };
-  footCoverage: { num: number; den: number; pct: number };
-  retinalCoverage: { num: number; den: number; pct: number };
-  ecgCoverage: { num: number; den: number; pct: number };
-  secondaryPrevention: { num: number; den: number; pct: number };
+  hta: RatioMetric;
+  dm2: RatioMetric;
+  ldl: RatioMetric;
+  multifactorial: RatioMetric;
+  renalCoverage: RatioMetric;
+  hba1cValidity: RatioMetric;
+  lipidValidity: RatioMetric;
+  footCoverage: RatioMetric;
+  retinalCoverage: RatioMetric;
+  ecgCoverage: RatioMetric;
+  secondaryPrevention: RatioMetric;
   riskDistribution: { name: string; count: number }[];
   sectorComparison: {
     sector: string;
@@ -1751,6 +2351,7 @@ export interface DashboardSnapshot {
     dm2Pct: number;
     activeCount: number;
   }[];
+  minsalIndicators: MinsalDashboardIndicators;
 }
 
 export function computeDashboardMetrics(
@@ -1774,7 +2375,17 @@ export function computeDashboardMetrics(
 
   const multiComp = active.filter((p) => p.multifactorialControlled);
 
-  const renalComplete = active.filter((p) => p.renal.confirmationStatus !== 'Evaluación incompleta');
+  // Vigencia estricta <= 12 meses (365 días) para VFGe + RAC según OT PSCV / Vía Clínica ERC MINSAL
+  const hasRenalScreeningValid12m = (p: Patient): boolean => {
+    const vfge = getLatestLab(p, 'VFGe');
+    const rac = getLatestLab(p, 'RAC');
+    return (
+      Boolean(vfge && computeExamValidity(vfge.sampledAt, cutDate, 12) === 'Vigente') &&
+      Boolean(rac && computeExamValidity(rac.sampledAt, cutDate, 12) === 'Vigente')
+    );
+  };
+
+  const renalComplete = active.filter(hasRenalScreeningValid12m);
   const hba1cValid = dm2Patients.filter((p) => {
     const hb = getLatestLab(p, 'HbA1c');
     return computeExamValidity(hb?.sampledAt, cutDate, 12) === 'Vigente';
@@ -1792,6 +2403,215 @@ export function computeDashboardMetrics(
   const secPrevComp = secPrev.filter((p) => p.htaCompensated !== 'No compensado' && p.ldlCompensated === 'Compensado');
 
   const pct = (num: number, den: number) => (den === 0 ? 0 : Math.round((num / den) * 1000) / 10);
+  const ratio = (num: number, den: number): RatioMetric => ({ num, den, pct: pct(num, den) });
+
+  // --- Indicadores Normativos MINSAL / IAAPS / HEARTS / Equidad ---
+  const htaUnder80List = htaPatients.filter((p) => p.age < 80);
+  const hta80PlusList = htaPatients.filter((p) => p.age >= 80);
+  const htaSevereCount = htaPatients.filter((p) => {
+    const v = [...(p.vitals || [])]
+      .filter((x) => x.pas !== null && x.pad !== null)
+      .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0];
+    return Boolean(v && daysBetween(v.measuredAt.slice(0, 10), cutDate) <= 365 && ((v.pas ?? 0) >= 160 || (v.pad ?? 0) >= 100));
+  }).length;
+
+  const dm2Under80List = dm2Patients.filter((p) => p.age < 80);
+  const dm280PlusList = dm2Patients.filter((p) => p.age >= 80);
+  const dm2SevereCount = dm2Patients.filter((p) => {
+    const hb = getLatestLab(p, 'HbA1c');
+    return Boolean(hb && hb.valueNumeric !== null && computeExamValidity(hb.sampledAt, cutDate, 12) === 'Vigente' && hb.valueNumeric >= 9.0);
+  }).length;
+
+  // Meta Triple DM2 (REM P4 / OT PSCV): HbA1c <7.0% + PA <140/90 + LDL <70 mg/dL (vigentes <= 12m)
+  const dm2TripleCount = dm2Patients.filter((p) => {
+    const hb = getLatestLab(p, 'HbA1c');
+    const ldl = getLatestLab(p, 'LDL');
+    const v = [...(p.vitals || [])]
+      .filter((x) => x.pas !== null && x.pad !== null)
+      .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0];
+    const hbOk = Boolean(hb && hb.valueNumeric !== null && computeExamValidity(hb.sampledAt, cutDate, 12) === 'Vigente' && hb.valueNumeric < 7.0);
+    const bpOk = Boolean(v && daysBetween(v.measuredAt.slice(0, 10), cutDate) <= 365 && (v.pas ?? 999) < 140 && (v.pad ?? 999) < 90);
+    const ldlOk = Boolean(ldl && ldl.valueNumeric !== null && computeExamValidity(ldl.sampledAt, cutDate, 12) === 'Vigente' && ldl.valueNumeric < 70);
+    return hbOk && bpOk && ldlOk;
+  }).length;
+
+  // DM2 insulinizados en meta HbA1c (REM P4 Fila 55)
+  const dm2InsulinList = dm2Patients.filter(
+    (p) => matchesActiveMedication(p, 'insulina') || isCapturedColumnTruthy(p, ['Insulina'])
+  );
+  const dm2InsulinCompCount = dm2InsulinList.filter((p) => p.dm2Compensated === 'Compensado').length;
+
+  // Cobertura Protocolo HEARTS en HTA
+  const heartsCount = htaPatients.filter(
+    (p) =>
+      isCapturedColumnTruthy(p, ['Usando Protocolo Hearts.', 'Usando Protocolo Hearts']) ||
+      p.medications.some((m) => !m.endedAt && Boolean(m.heartsStep))
+  ).length;
+
+  // Cardioprotección en Prevención Secundaria (AAS y Estatina)
+  const secPrevAasCount = secPrev.filter(
+    (p) => matchesActiveMedication(p, 'aas') || isCapturedColumnTruthy(p, ['Ácido Acetilsalicílico', 'Acido Acetilsalicilico'])
+  ).length;
+  const secPrevStatinCount = secPrev.filter(
+    (p) => matchesActiveMedication(p, 'estatina') || isCapturedColumnTruthy(p, ['Estatina'])
+  ).length;
+
+  // Nefroprotección IECA / ARA-II en DM2 con ERC o Albuminuria A2-A3
+  const dm2ErcList = dm2Patients.filter(
+    (p) =>
+      p.renal.aStage === 'A2' ||
+      p.renal.aStage === 'A3' ||
+      ['G3a', 'G3b', 'G4', 'G5'].includes(p.renal.gStage) ||
+      p.diagnoses.some((d) => d.category === 'ERC' && d.isActive) ||
+      isCapturedColumnTruthy(p, ['Nefropatía'])
+  );
+  const dm2ErcIecaAraCount = dm2ErcList.filter(
+    (p) => matchesActiveMedication(p, 'ieca / ara-ii') || isCapturedColumnTruthy(p, ['Enalapril, Losartán', 'Enalapril, Losartan'])
+  ).length;
+
+  // Tamizaje Renal VFGe + RAC <= 12m por patología (IAAPS / Vía Clínica ERC)
+  const renalDm2Count = dm2Patients.filter(hasRenalScreeningValid12m).length;
+  const renalHtaCount = htaPatients.filter(hasRenalScreeningValid12m).length;
+
+  // Podología vigente <= 12m en DM2 (total y Alto/Máximo) y Autocuidado DM2
+  const hasPodologyValid12m = (p: Patient) =>
+    Boolean(p.foot?.podologyDate && daysBetween(p.foot.podologyDate.slice(0, 10), cutDate) <= 365) ||
+    (p.encounters || []).some(
+      (e) =>
+        (e.encounterType === 'Podología' || normalizeSimpleText(e.sourceSystem).includes('podologia')) &&
+        daysBetween(e.encounterDate.slice(0, 10), cutDate) <= 365
+    );
+  const podologyDm2Count = dm2Patients.filter(hasPodologyValid12m).length;
+  const dm2HighFootRisk = dm2Patients.filter(
+    (p) => p.foot && (p.foot.riskCategory === 'Alto' || p.foot.riskCategory === 'Máximo / Pie ulcerado')
+  );
+  const podologyHighRiskDm2Count = dm2HighFootRisk.filter(hasPodologyValid12m).length;
+
+  const diabeticEducationDm2Count = dm2Patients.filter((p) => {
+    if (p.diabeticEducationLastAt && daysBetween(p.diabeticEducationLastAt.slice(0, 10), cutDate) <= 365) return true;
+    return (p.encounters || []).some(
+      (e) =>
+        normalizeSimpleText(e.summary).includes('autocuidado') &&
+        daysBetween(e.encounterDate.slice(0, 10), cutDate) <= 365
+    );
+  }).length;
+
+  // Amputaciones pie diabético (Menor vs Mayor)
+  let amputationsMinor = 0;
+  let amputationsMajor = 0;
+  let amputationsUnspecified = 0;
+  for (const p of active) {
+    const rawAmp = normalizeSimpleText(
+      p.amputationType ||
+        p.capturedColumns?.['Tipo de Amputación']?.value ||
+        p.capturedColumns?.['Tipo de Amputacion']?.value ||
+        p.foot?.deformities ||
+        ''
+    );
+    const hasAmp = Boolean(
+      p.foot?.amputationHistory ||
+        isCapturedColumnTruthy(p, ['Paciente Amputado Pie Diabético', 'Paciente Amputado Pie Diabetico']) ||
+        rawAmp.includes('amput')
+    );
+    if (!hasAmp) continue;
+    if (rawAmp.includes('mayor') || rawAmp.includes('supracond') || rawAmp.includes('infracond') || rawAmp.includes('transtib') || rawAmp.includes('transfem')) {
+      amputationsMajor++;
+    } else if (rawAmp.includes('menor') || rawAmp.includes('ortejo') || rawAmp.includes('dedo') || rawAmp.includes('transmetat')) {
+      amputationsMinor++;
+    } else {
+      amputationsUnspecified++;
+    }
+  }
+
+  // Cobertura multidisciplinaria (Nutricionista <=12m en DM2/Obesidad; Médico <=6m en descompensados)
+  const dm2OrObes = active.filter(
+    (p) =>
+      p.diagnoses.some((d) => d.category === 'DM2' && d.isActive) ||
+      evaluateNutritionalStatus(p).category === 'Obesidad'
+  );
+  const nutCoveredCount = dm2OrObes.filter((p) =>
+    (p.encounters || []).some(
+      (e) =>
+        (e.encounterType === 'Nutrición' || normalizeSimpleText(e.professionalRole).includes('nutric')) &&
+        daysBetween(e.encounterDate.slice(0, 10), cutDate) <= 365
+    )
+  ).length;
+
+  const uncompensatedList = active.filter(
+    (p) => p.htaCompensated === 'No compensado' || p.dm2Compensated === 'No compensado'
+  );
+  const medUncompCoveredCount = uncompensatedList.filter((p) =>
+    (p.encounters || []).some(
+      (e) =>
+        (e.encounterType === 'Médico' || normalizeSimpleText(e.professionalRole).includes('medic')) &&
+        daysBetween(e.encounterDate.slice(0, 10), cutDate) <= 180
+    )
+  ).length;
+
+  // Riesgo de pérdida de vigencia REM P4 (>300d y >365d)
+  const remValidityRisk300 = active.filter((p) => p.daysSinceLastControl > 300 && p.daysSinceLastControl <= 365).length;
+  const remValidityExpired365 = active.filter((p) => p.daysSinceLastControl > 365).length;
+
+  // DM1 (E10) y Colesterol No-HDL fuera de meta
+  const dm1Count = active.filter(isPatientType1Diabetes).length;
+  let nonHdlEvaluable = 0;
+  let nonHdlHigh = 0;
+  for (const p of active) {
+    const res = computeNonHdlCholesterol(p);
+    if (res.value === null) continue;
+    if (computeExamValidity(res.sampledAt, cutDate, 12) !== 'Vigente') continue;
+    nonHdlEvaluable++;
+    if (res.value >= res.target) nonHdlHigh++;
+  }
+
+  // Equidad en compensación HTA y DM2
+  const buildEquityRow = (group: string, subset: Patient[]): EquityCompensationRow => {
+    const subHta = subset.filter((p) => p.diagnoses.some((d) => d.category === 'HTA' && d.isActive));
+    const subHtaComp = subHta.filter((p) => p.htaCompensated === 'Compensado').length;
+    const subDm2 = subset.filter((p) => p.diagnoses.some((d) => d.category === 'DM2' && d.isActive));
+    const subDm2Comp = subDm2.filter((p) => p.dm2Compensated === 'Compensado').length;
+    return {
+      group,
+      activeCount: subset.length,
+      htaNum: subHtaComp,
+      htaDen: subHta.length,
+      htaPct: pct(subHtaComp, subHta.length),
+      dm2Num: subDm2Comp,
+      dm2Den: subDm2.length,
+      dm2Pct: pct(subDm2Comp, subDm2.length),
+    };
+  };
+
+  const equityBreakdown: EquityCompensationRow[] = [
+    buildEquityRow(
+      'Pueblo Indígena',
+      active.filter((p) =>
+        isCapturedColumnTruthy(p, ['El usuario se considera Perteneciente a algún Pueblo Indígena u originario'])
+      )
+    ),
+    buildEquityRow(
+      'Población Migrante',
+      active.filter((p) => isCapturedColumnTruthy(p, ['Población Migrante']))
+    ),
+    buildEquityRow(
+      'FONASA Tramo A–B',
+      active.filter((p) => {
+        const val = normalizeSimpleText(p.capturedColumns?.['Clasificación Beneficiario Fonasa']?.value || p.ecicep.supportNetwork);
+        return /\b(a|b)\b|tramo a|tramo b|fonasa a|fonasa b/.test(val);
+      })
+    ),
+    buildEquityRow(
+      'FONASA Tramo C–D',
+      active.filter((p) => {
+        const val = normalizeSimpleText(p.capturedColumns?.['Clasificación Beneficiario Fonasa']?.value || p.ecicep.supportNetwork);
+        return /\b(c|d)\b|tramo c|tramo d|fonasa c|fonasa d/.test(val);
+      })
+    ),
+    buildEquityRow('Sexo Femenino', active.filter((p) => p.sex === 'Femenino')),
+    buildEquityRow('Sexo Masculino', active.filter((p) => p.sex === 'Masculino')),
+    buildEquityRow('Sector Rural', active.filter((p) => p.rurality === 'Rural')),
+    buildEquityRow('Sector Urbano', active.filter((p) => p.rurality === 'Urbano')),
+  ];
 
   const riskNames: RiskCategory[] = ['Bajo', 'Moderado', 'Alto', 'Muy Alto', 'No evaluable'];
   const riskDistribution = riskNames.map((name) => ({
@@ -1804,7 +2624,7 @@ export function computeDashboardMetrics(
     const secP = active.filter((p) => p.sectorName === sector);
     const secHta = secP.filter((p) => p.diagnoses.some((d) => d.category === 'HTA' && d.isActive));
     const secDm2 = secP.filter((p) => p.diagnoses.some((d) => d.category === 'DM2' && d.isActive));
-    const secRen = secP.filter((p) => p.renal.confirmationStatus !== 'Evaluación incompleta');
+    const secRen = secP.filter(hasRenalScreeningValid12m);
     return {
       sector,
       total: secP.length,
@@ -1866,17 +2686,17 @@ export function computeDashboardMetrics(
   return {
     totalHistorical: patients.length,
     activeUnderControl: active.length,
-    hta: { num: htaComp.length, den: htaPatients.length, pct: pct(htaComp.length, htaPatients.length) },
-    dm2: { num: dm2Comp.length, den: dm2Patients.length, pct: pct(dm2Comp.length, dm2Patients.length) },
-    ldl: { num: ldlComp.length, den: ldlEligible.length, pct: pct(ldlComp.length, ldlEligible.length) },
-    multifactorial: { num: multiComp.length, den: active.length, pct: pct(multiComp.length, active.length) },
-    renalCoverage: { num: renalComplete.length, den: active.length, pct: pct(renalComplete.length, active.length) },
-    hba1cValidity: { num: hba1cValid.length, den: dm2Patients.length, pct: pct(hba1cValid.length, dm2Patients.length) },
-    lipidValidity: { num: lipidValid.length, den: active.length, pct: pct(lipidValid.length, active.length) },
-    footCoverage: { num: footDone.length, den: dm2Patients.length, pct: pct(footDone.length, dm2Patients.length) },
-    retinalCoverage: { num: retinalDone.length, den: dm2Patients.length, pct: pct(retinalDone.length, dm2Patients.length) },
-    ecgCoverage: { num: ecgDone.length, den: active.length, pct: pct(ecgDone.length, active.length) },
-    secondaryPrevention: { num: secPrevComp.length, den: secPrev.length, pct: pct(secPrevComp.length, secPrev.length) },
+    hta: ratio(htaComp.length, htaPatients.length),
+    dm2: ratio(dm2Comp.length, dm2Patients.length),
+    ldl: ratio(ldlComp.length, ldlEligible.length),
+    multifactorial: ratio(multiComp.length, active.length),
+    renalCoverage: ratio(renalComplete.length, active.length),
+    hba1cValidity: ratio(hba1cValid.length, dm2Patients.length),
+    lipidValidity: ratio(lipidValid.length, active.length),
+    footCoverage: ratio(footDone.length, dm2Patients.length),
+    retinalCoverage: ratio(retinalDone.length, dm2Patients.length),
+    ecgCoverage: ratio(ecgDone.length, active.length),
+    secondaryPrevention: ratio(secPrevComp.length, secPrev.length),
     riskDistribution,
     sectorComparison,
     continuity: {
@@ -1901,6 +2721,35 @@ export function computeDashboardMetrics(
       withoutSector: active.filter((p) => !p.sectorId || p.sectorName === 'Sin sector').length,
     },
     monthlyTrend,
+    minsalIndicators: {
+      htaUnder80: ratio(htaUnder80List.filter((p) => p.htaCompensated === 'Compensado').length, htaUnder80List.length),
+      hta80Plus: ratio(hta80PlusList.filter((p) => p.htaCompensated === 'Compensado').length, hta80PlusList.length),
+      htaSevere160_100: ratio(htaSevereCount, htaPatients.length),
+      dm2Under80: ratio(dm2Under80List.filter((p) => p.dm2Compensated === 'Compensado').length, dm2Under80List.length),
+      dm280Plus: ratio(dm280PlusList.filter((p) => p.dm2Compensated === 'Compensado').length, dm280PlusList.length),
+      dm2SevereHba1c9: ratio(dm2SevereCount, dm2Patients.length),
+      dm2TripleTarget: ratio(dm2TripleCount, dm2Patients.length),
+      dm2InsulinControlled: ratio(dm2InsulinCompCount, dm2InsulinList.length),
+      heartsCoverage: ratio(heartsCount, htaPatients.length),
+      secPrevAas: ratio(secPrevAasCount, secPrev.length),
+      secPrevStatin: ratio(secPrevStatinCount, secPrev.length),
+      dm2ErcIecaAra: ratio(dm2ErcIecaAraCount, dm2ErcList.length),
+      renalDm2: ratio(renalDm2Count, dm2Patients.length),
+      renalHta: ratio(renalHtaCount, htaPatients.length),
+      podologyDm2: ratio(podologyDm2Count, dm2Patients.length),
+      podologyHighRiskDm2: ratio(podologyHighRiskDm2Count, dm2HighFootRisk.length),
+      diabeticEducationDm2: ratio(diabeticEducationDm2Count, dm2Patients.length),
+      amputationsMinor,
+      amputationsMajor,
+      amputationsUnspecified,
+      multidisciplinaryNutDm2Obes: ratio(nutCoveredCount, dm2OrObes.length),
+      multidisciplinaryMedUncomp: ratio(medUncompCoveredCount, uncompensatedList.length),
+      remValidityRisk300,
+      remValidityExpired365,
+      dm1Count,
+      nonHdlOutOfTarget: ratio(nonHdlHigh, nonHdlEvaluable),
+      equityBreakdown,
+    },
   };
 }
 
@@ -2085,11 +2934,13 @@ export function getIndividualClinicalTargets(patient: Patient): IndividualClinic
 
   const ldlTarget = getLDLTarget(patient.cvRisk.recordedRisk, patient.cvRisk.preventionType);
   const ldlRationale =
-    patient.cvRisk.preventionType === 'Secundaria' || patient.cvRisk.recordedRisk === 'Muy Alto'
-      ? 'Riesgo Muy Alto o Prevención Secundaria: meta LDL < 70 mg/dL (OT PSCV vigente).'
-      : patient.cvRisk.recordedRisk === 'Alto'
-      ? 'Riesgo CV Alto: meta LDL < 100 mg/dL (OT PSCV vigente).'
-      : 'Riesgo CV Bajo/Moderado: meta LDL < 130 mg/dL (OT PSCV vigente).';
+    patient.cvRisk.preventionType === 'Secundaria' ||
+    patient.cvRisk.recordedRisk === 'Muy Alto' ||
+    patient.cvRisk.recordedRisk === 'Alto'
+      ? 'Riesgo Alto / Muy Alto o Prevención Secundaria: meta LDL < 70 mg/dL (OT PSCV MINSAL 2017 / REM P4).'
+      : patient.cvRisk.recordedRisk === 'Moderado'
+      ? 'Riesgo CV Moderado: meta LDL < 100 mg/dL (OT PSCV MINSAL 2017).'
+      : 'Riesgo CV Bajo: meta LDL < 130 mg/dL (OT PSCV MINSAL 2017).';
 
   return {
     pasTarget,
@@ -2126,6 +2977,10 @@ export function evaluateLabClinicalStatus(
     }
     case 'LDL':
       return valueNumeric < targets.ldlTarget ? 'Dentro de meta' : 'Fuera de meta';
+    case 'NoHDL': {
+      const nonHdlTarget = getNonHdlTarget(patient.cvRisk.recordedRisk, patient.cvRisk.preventionType);
+      return valueNumeric < nonHdlTarget ? 'Dentro de meta' : 'Fuera de meta';
+    }
     case 'ColesterolTotal':
       return valueNumeric < 200 ? 'Dentro de meta' : 'Fuera de meta';
     case 'HDL': {
@@ -2185,12 +3040,13 @@ export function recomputePatientClinicalState(patient: Patient, cutDate: string)
 
   const lastContact = patient.lastContactAt.slice(0, 10);
   const daysSinceLastControl = Math.max(0, daysBetween(lastContact, cutDate));
+  const expectedControlGraceDays = getExpectedControlIntervalDays({ ...patient, cvRisk, htaCompensated, dm2Compensated }) + 30;
   const isMissedFollowUp =
     patient.programStatus === 'Activo' &&
     Boolean(
       patient.isMissedFollowUp ||
         (patient.nextControlAt && daysBetween(patient.nextControlAt, cutDate) > 30) ||
-        daysSinceLastControl > 210
+        daysSinceLastControl > expectedControlGraceDays
     );
 
   return {
@@ -2389,6 +3245,35 @@ export function evaluateRuleConditionInput(
         reason: triggered
           ? 'Brecha terapéutica cardioprotectora / nefroprotectora o HEARTS detectada.'
           : 'Esquema cardioprotector y adhesión a Protocolo HEARTS al día.',
+      };
+    }
+    case 'PSCV-LIP-01': {
+      const nonHdl = input.nonHdl ?? 95;
+      const tg = input.tg ?? 140;
+      const triggered = nonHdl >= 100 && (tg >= 200 || nonHdl >= 130);
+      return {
+        triggered,
+        reason: triggered
+          ? `Colesterol No-HDL ${nonHdl} mg/dL fuera de meta (TG ${tg} mg/dL).`
+          : `Colesterol No-HDL ${nonHdl} mg/dL dentro de rango esperado.`,
+      };
+    }
+    case 'PSCV-ING-01': {
+      const triggered = Boolean(input.isAdmissionIncomplete);
+      return {
+        triggered,
+        reason: triggered
+          ? 'Canasta de ingreso PSCV incompleta dentro de los primeros 90 días.'
+          : 'Canasta basal de ingreso PSCV completa.',
+      };
+    }
+    case 'PSCV-HOLT-01': {
+      const triggered = Boolean(input.holterPendingReview);
+      return {
+        triggered,
+        reason: triggered
+          ? 'Toma de Holter de PA reciente (<=60 días) sin revisión médica posterior o PA fuera de meta.'
+          : 'Informe Holter de PA ya evaluado por médico.',
       };
     }
     default: {
@@ -3035,11 +3920,29 @@ export function computeRemASummary(patients: Patient[], cutDate: string): RemARo
       normalizeSimpleText(e.sourceSystem).includes('enfermeria') &&
       normalizeSimpleText(e.summary).includes('autocuidado')
   );
-  const enfMuestrasHolter = getEncountersMatching(
+  const enfMuestras = getEncountersMatching(
     (_, e) =>
       normalizeSimpleText(e.sourceSystem).includes('enfermeria') &&
-      (normalizeSimpleText(e.summary).includes('muestras') || normalizeSimpleText(e.summary).includes('holter'))
+      normalizeSimpleText(e.summary).includes('muestras')
   );
+  const enfHolterEnc = getEncountersMatching(
+    (_, e) =>
+      normalizeSimpleText(e.sourceSystem).includes('enfermeria') &&
+      normalizeSimpleText(e.summary).includes('holter')
+  );
+  const enfHolter =
+    enfHolterEnc.length > 0
+      ? enfHolterEnc
+      : active.filter((p) => inWindow(p.holterLastAt)).map((patient) => ({ patient }));
+  const enfTestVisualEnc = getEncountersMatching(
+    (_, e) =>
+      normalizeSimpleText(e.sourceSystem).includes('enfermeria') &&
+      normalizeSimpleText(e.summary).includes('test visual')
+  );
+  const enfTestVisual =
+    enfTestVisualEnc.length > 0
+      ? enfTestVisualEnc
+      : active.filter((p) => inWindow(p.visualTestLastAt)).map((patient) => ({ patient }));
   const enfPaliativoOxigeno = getEncountersMatching(
     (p, e) =>
       normalizeSimpleText(e.sourceSystem).includes('enfermeria') &&
@@ -3096,7 +3999,9 @@ export function computeRemASummary(patients: Patient[], cutDate: string): RemARo
     buildRow('rem-a-enf-cc', 'ENFERMERIA', 'Sección A04/A26 — Procedimientos de Enfermería (REM 315 / 38320)', 'A04-CC', 'Curación Compleja (Pie Diabético / Úlcera Venosa / Otra)', enfCurCompleja, 'Seguimiento c/14 días'),
     buildRow('rem-a-enf-cs', 'ENFERMERIA', 'Sección A04/A26 — Procedimientos de Enfermería (REM 315 / 38320)', 'A04-CS', 'Curación Simple Ambulatoria', enfCurSimple, 'Procedimiento ambulatorio'),
     buildRow('rem-a-enf-auto', 'ENFERMERIA', 'Sección A04/A26 — Procedimientos de Enfermería (REM 315 / 38320)', 'A04-AUT', 'Educación / Autocuidado del Paciente Diabético', enfAutocuidado, 'Prevención de pie diabético'),
-    buildRow('rem-a-enf-mues', 'ENFERMERIA', 'Sección A04/A26 — Procedimientos de Enfermería (REM 315 / 38320)', 'A04-LAB', 'Toma de Muestras y Holter de Presión', enfMuestrasHolter, 'Apoyo diagnóstico APS'),
+    buildRow('rem-a-enf-mues', 'ENFERMERIA', 'Sección A04/A26 — Procedimientos de Enfermería (REM 315 / 38320)', 'A04-MUES', 'Toma de Muestras de Laboratorio (Enfermería)', enfMuestras, 'Apoyo diagnóstico APS'),
+    buildRow('rem-a-enf-holt', 'ENFERMERIA', 'Sección A04/A26 — Procedimientos de Enfermería (REM 315 / 38320)', 'A04-HOLT', 'Toma de Holter de Presión Arterial (MAPA)', enfHolter, 'Enfermería 38320 + Fecha Último Holter'),
+    buildRow('rem-a-enf-vis', 'ENFERMERIA', 'Sección A04/A26 — Procedimientos de Enfermería (REM 315 / 38320)', 'A04-VIS', 'Test Visual / Tamizaje Agudeza Visual', enfTestVisual, 'Procedimiento Enfermería 38320'),
     buildRow('rem-a-enf-pal', 'ENFERMERIA', 'Sección A04/A26 — Procedimientos de Enfermería (REM 315 / 38320)', 'A26-PAL', 'Atención en Cuidados Paliativos / Oxigenoterapia Domicilio', enfPaliativoOxigeno, 'Adaptación ECICEP domiciliaria'),
     buildRow('rem-a-enf-tens', 'ENFERMERIA', 'Sección A04/A26 — Procedimientos de Enfermería (REM 315 / 38320)', 'A04-TENS', 'Procedimientos ejecutados por Técnico Paramédico', enfByTens, 'Tipo-Funcionario = TECNICO PARAMEDICO'),
 
@@ -3105,6 +4010,100 @@ export function computeRemASummary(patients: Patient[], cutDate: string): RemARo
     buildRow('rem-a-eq-fab', 'EQUIDAD', 'Equidad, Interculturalidad y Previsión (Población Activa)', 'EQ-FON-AB', 'Beneficiarios FONASA Tramos A y B', fonasaAB, 'Clasificación Beneficiario FONASA'),
     buildRow('rem-a-eq-fcd', 'EQUIDAD', 'Equidad, Interculturalidad y Previsión (Población Activa)', 'EQ-FON-CD', 'Beneficiarios FONASA Tramos C y D', fonasaCD, 'Clasificación Beneficiario FONASA'),
   ];
+}
+
+export type CvCompensationQuickFilter =
+  | 'ALL'
+  | 'COMPENSADO'
+  | 'EN_SEGUIMIENTO'
+  | 'ALTA_SOSPECHA';
+
+export type CvCompensationBucket = Exclude<CvCompensationQuickFilter, 'ALL'>;
+
+/**
+ * Clasifica de forma mutuamente excluyente el estado de riesgo cardiovascular clínico
+ * de un paciente activo para filtrado rápido en Dashboard y nómina:
+ * - ALTA_SOSPECHA: descompensación severa (PA >=160/100 o HbA1c >=9%), >=2 dominios no compensados,
+ *   RCV Alto/Muy Alto con descompensación HTA/DM2 o inasistencia, o necesidad abierta inmediata/alta prioridad.
+ * - COMPENSADO: control multifactorial vigente y sin inasistencia activa.
+ * - EN_SEGUIMIENTO: resto de pacientes (compensación parcial, sin exámenes vigentes/no evaluables o seguimiento pendiente).
+ */
+export function classifyPatientCvStatus(
+  patient: Patient,
+  openNeeds: ClinicalNeed[],
+  cutDate: string
+): CvCompensationBucket {
+  const safeCut = /^\d{4}-\d{2}-\d{2}$/.test(cutDate) ? cutDate : new Date().toISOString().slice(0, 10);
+
+  const validVitals = (patient.vitals || [])
+    .filter(
+      (v) =>
+        v &&
+        v.measuredAt &&
+        v.measuredAt.slice(0, 10) <= safeCut &&
+        (v.pas !== null || v.pad !== null)
+    )
+    .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt));
+  const latestBp = validVitals.find((v) => {
+    const diff = daysBetween(v.measuredAt.slice(0, 10), safeCut);
+    return diff >= 0 && diff <= 365;
+  });
+  const hasSevereBp = Boolean(
+    latestBp &&
+      ((latestBp.pas !== null && latestBp.pas >= 160) ||
+        (latestBp.pad !== null && latestBp.pad >= 100))
+  );
+
+  const validHba1c = (patient.labs || [])
+    .filter(
+      (l) =>
+        l &&
+        l.analyte === 'HbA1c' &&
+        l.valueNumeric !== null &&
+        !Number.isNaN(l.valueNumeric) &&
+        l.sampledAt &&
+        l.sampledAt.slice(0, 10) <= safeCut
+    )
+    .sort((a, b) => b.sampledAt.localeCompare(a.sampledAt));
+  const latestHba1c = validHba1c.find((l) => {
+    const diff = daysBetween(l.sampledAt.slice(0, 10), safeCut);
+    return diff >= 0 && diff <= 365;
+  });
+  const hasSevereHba1c = Boolean(latestHba1c && (latestHba1c.valueNumeric ?? 0) >= 9.0);
+
+  const uncompensatedDomains = [
+    patient.htaCompensated === 'No compensado',
+    patient.dm2Compensated === 'No compensado',
+    patient.ldlCompensated === 'No compensado',
+  ].filter(Boolean).length;
+
+  const isHighOrVeryHighRisk =
+    patient.cvRisk.recordedRisk === 'Alto' || patient.cvRisk.recordedRisk === 'Muy Alto';
+
+  const hasUrgentOpenNeed = openNeeds.some(
+    (n) =>
+      (n.status === 'Abierta' || n.status === 'En gestión') &&
+      (n.priority === 'Evaluación inmediata conforme a protocolo' || n.priority === 'Alta prioridad')
+  );
+
+  if (
+    hasSevereBp ||
+    hasSevereHba1c ||
+    uncompensatedDomains >= 2 ||
+    (isHighOrVeryHighRisk &&
+      (patient.htaCompensated === 'No compensado' ||
+        patient.dm2Compensated === 'No compensado' ||
+        patient.isMissedFollowUp)) ||
+    hasUrgentOpenNeed
+  ) {
+    return 'ALTA_SOSPECHA';
+  }
+
+  if (patient.multifactorialControlled && !patient.isMissedFollowUp) {
+    return 'COMPENSADO';
+  }
+
+  return 'EN_SEGUIMIENTO';
 }
 
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Shield, UserCheck, Lock, ArrowRight, HeartPulse, KeyRound } from 'lucide-react';
+import { Shield, UserCheck, Lock, ArrowRight, KeyRound, CheckCircle2 } from 'lucide-react';
 import { AuthSessionResponse, AuthStatusPayload, pscvApi } from '../api';
 
 interface LoginViewProps {
@@ -85,33 +85,29 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#1E1B4B] via-[#312E81] to-[#0F172A] text-slate-100 flex flex-col justify-between p-4 md:p-8 relative overflow-hidden">
-      {/* Decorative background gradients */}
-      <div className="absolute -top-32 -left-32 w-96 h-96 bg-rose-600/20 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-rose-500/15 rounded-full blur-3xl pointer-events-none" />
-
+    <div className="min-h-screen bg-[#0B111E] text-slate-100 flex flex-col justify-between p-4 md:p-8 relative">
       {/* Top Header / Institutional Banner */}
-      <header className="max-w-5xl mx-auto w-full flex items-center justify-between z-10 py-2">
+      <header className="max-w-5xl mx-auto w-full flex items-center justify-between py-2 border-b border-slate-800/80 pb-4">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-md p-1.5 flex items-center justify-center border border-white/20 shadow-lg">
+          <div className="w-11 h-11 rounded-xl bg-white p-1.5 flex items-center justify-center border border-slate-700/60 shrink-0">
             <img
               src="/assets/aistudio/CAC-_Logotipo_Hospital_de_Curepto_Versiones_CMYK-17_81bff47b.png"
-              alt="Hospital de Curepto Logo"
-              className="w-full h-full object-contain filter drop-shadow"
+              alt="Hospital de Curepto"
+              className="w-full h-full object-contain"
             />
           </div>
           <div>
-            <div className="text-xs uppercase tracking-wider font-semibold text-rose-400">
+            <div className="text-[11px] font-medium text-slate-400">
               Servicio de Salud Maule · Ministerio de Salud
             </div>
-            <div className="text-base md:text-lg font-bold tracking-tight text-white font-display">
+            <div className="text-base font-bold tracking-tight text-white font-display">
               {authStatus.institutionName}
             </div>
           </div>
         </div>
 
-        <div className="hidden sm:flex items-center gap-2 text-xs text-slate-300 bg-white/10 px-3 py-1.5 rounded-full border border-white/10 backdrop-blur-sm">
-          <Shield className="w-3.5 h-3.5 text-rose-400" />
+        <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400">
+          <Shield className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
           <span>
             {authStatus.offlineIntranetMode || authStatus.deploymentProfile === 'intranet'
               ? 'Modo Intranet Sin Conexión · DS 41 · Ley 21.719'
@@ -121,38 +117,37 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
       </header>
 
       {/* Main Login Card Container */}
-      <main className="max-w-4xl mx-auto w-full z-10 my-auto py-8 grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+      <main className="max-w-5xl mx-auto w-full my-auto py-8 grid grid-cols-1 md:grid-cols-12 gap-10 items-center">
         {/* Left Intro / Value Proposition */}
-        <div className="md:col-span-5 space-y-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-semibold">
-            <HeartPulse className="w-3.5 h-3.5 animate-pulse" />
-            <span>PSCV Intelligence PRO</span>
+        <div className="md:col-span-5 space-y-5">
+          <div className="text-xs font-semibold text-indigo-400 tracking-wide">
+            PSCV Intelligence PRO · Plataforma APS
           </div>
-          <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-white leading-tight font-display">
+          <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-white leading-tight font-display">
             Sistema de Gestión y Vigilancia Sanitaria
           </h1>
           <p className="text-sm text-slate-300 leading-relaxed">
-            Plataforma clínica avanzada para el Programa de Salud Cardiovascular (PSCV), ECICEP, Pie Diabético, FOFAR y matrices oficiales REM P4 en la red APS.
+            Plataforma clínica para el Programa de Salud Cardiovascular (PSCV), ECICEP, Pie Diabético, FOFAR y generación oficial de matrices REM-P4 en red APS.
           </p>
 
-          <div className="pt-2 space-y-2.5 text-xs text-slate-300">
-            <div className="flex items-center gap-2.5">
-              <div className="w-5 h-5 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">✓</div>
+          <div className="pt-2 space-y-3 text-xs text-slate-300 border-t border-slate-800/90">
+            <div className="flex items-start gap-2.5 pt-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>Sesiones firmadas con bloqueo automático por inactividad y 2FA TOTP</span>
             </div>
-            <div className="flex items-center gap-2.5">
-              <div className="w-5 h-5 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">✓</div>
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <span>Control de acceso clínico (RBAC) y minimización de datos verificados en servidor</span>
             </div>
-            <div className="flex items-center gap-2.5">
-              <div className="w-5 h-5 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">✓</div>
-              <span>Bitácora inmutable SHA-256 (15 años) y trazabilidad de ficha clínica</span>
+            <div className="flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <span>Bitácora inmutable SHA-256 (15 años) y trazabilidad completa de ficha clínica</span>
             </div>
           </div>
         </div>
 
         {/* Right Authentication Card */}
-        <div className="md:col-span-7 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl rounded-3xl p-6 md:p-8 text-slate-900 dark:text-slate-100 shadow-2xl border border-white/20">
+        <div className="md:col-span-7 bg-white dark:bg-slate-900 rounded-2xl p-6 md:p-8 text-slate-900 dark:text-slate-100 border border-slate-200/90 dark:border-slate-800 shadow-2xl">
           <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-200 dark:border-slate-800">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white font-display">
@@ -162,7 +157,7 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
                   ? 'Verificación de Segundo Factor (TOTP)'
                   : 'Ingreso Institucional Verificado'}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {authStatus.setupRequired
                   ? 'Define la contraseña inicial del Administrador Institucional para habilitar el acceso'
                   : mfaChallengeToken
@@ -170,7 +165,7 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
                   : 'Autenticación obligatoria contra credenciales verificadas en servidor'}
               </p>
             </div>
-            <div className="w-10 h-10 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
               {authStatus.setupRequired || mfaChallengeToken ? <KeyRound className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
             </div>
           </div>
@@ -217,7 +212,7 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
               </div>
@@ -235,7 +230,7 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
               </div>
@@ -243,7 +238,7 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-600 to-indigo-600 hover:from-rose-700 hover:to-indigo-700 disabled:opacity-60 text-white text-sm font-semibold shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer mt-2"
+                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer mt-2"
               >
                 <span>{submitting ? 'Configurando seguridad...' : 'Activar Administrador e Ingresar'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -265,7 +260,7 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
                     value={mfaCode}
                     onChange={(e) => setMfaCode(e.target.value)}
                     placeholder="123456 o ABCD-EFGH"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono tracking-wider focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono tracking-wider focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1">
@@ -281,14 +276,14 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
                     setMfaCode('');
                     setErrorMsg(null);
                   }}
-                  className="px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   Volver
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-600 to-indigo-600 hover:from-rose-700 hover:to-indigo-700 disabled:opacity-60 text-white text-sm font-semibold shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <span>{submitting ? 'Validando segundo factor...' : 'Verificar Código e Ingresar'}</span>
                   <ArrowRight className="w-4 h-4" />
@@ -310,7 +305,7 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
                     placeholder="ej. admin.tic@hospitalcurepto.demo"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
               </div>
@@ -328,7 +323,7 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1">
@@ -339,7 +334,7 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-600 to-indigo-600 hover:from-rose-700 hover:to-indigo-700 disabled:opacity-60 text-white text-sm font-semibold shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer mt-2"
+                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer mt-2"
               >
                 <span>{submitting ? 'Verificando credenciales...' : 'Validar Credenciales y Acceder'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -359,11 +354,11 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
       </main>
 
       {/* Footer */}
-      <footer className="max-w-5xl mx-auto w-full z-10 py-2 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-2">
+      <footer className="max-w-5xl mx-auto w-full py-2 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-2 border-t border-slate-800/80 pt-4">
         <div>© 2026 Hospital de Curepto. Todos los derechos reservados.</div>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           <span>Norma Técnica MINSAL PSCV</span>
-          <span>·</span>
+          <span aria-hidden="true">·</span>
           <span>Leyes N° 19.628 · 21.719 · 20.584 · 21.663</span>
         </div>
       </footer>

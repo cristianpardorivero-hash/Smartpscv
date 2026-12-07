@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { flexRender } from '@tanstack/react-table';
 import {
   getCoreRowModel,
@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { ClinicalNeed, Patient, RoleDefinition } from '../../shared/types';
+import { classifyPatientCvStatus, CvCompensationQuickFilter } from '../../shared/rulesEngine';
 import { pscvApi } from '../api';
 import { PatientDrilldownFilter } from './DashboardView';
 import {
@@ -65,7 +66,9 @@ const COLUMN_LABELS: Record<string, string> = {
 export function PatientsView({
   patients,
   needs,
+  cutDate,
   roleDef,
+  demoMode,
   initialDrilldown,
   onClearDrilldown,
   onOpenRecord,
@@ -75,7 +78,9 @@ export function PatientsView({
 }: {
   patients: Patient[];
   needs: ClinicalNeed[];
+  cutDate?: string;
   roleDef: RoleDefinition;
+  demoMode?: boolean;
   initialDrilldown: PatientDrilldownFilter | null;
   onClearDrilldown: () => void;
   onOpenRecord: (patientId: string) => void;
@@ -83,6 +88,7 @@ export function PatientsView({
   onBulkCreateCohort: (name: string, patientIds: string[]) => Promise<void>;
   onBulkRequestAppointment: (patientIds: string[]) => Promise<void>;
 }) {
+  const effectiveCutDate = cutDate || new Date().toISOString().slice(0, 10);
   const [search, setSearch] = useState('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(Boolean(initialDrilldown));
   const [showColumnMenu, setShowColumnMenu] = useState(false);
@@ -93,6 +99,9 @@ export function PatientsView({
   const [filterStatus, setFilterStatus] = useState('Activo');
   const [filterDiagnosis, setFilterDiagnosis] = useState(initialDrilldown?.diagnosis || 'ALL');
   const [filterRisk, setFilterRisk] = useState(initialDrilldown?.cvRisk || 'ALL');
+  const [filterCvQuickStatus, setFilterCvQuickStatus] = useState<CvCompensationQuickFilter>(
+    initialDrilldown?.cvQuickStatus || 'ALL'
+  );
   const [filterEcicep, setFilterEcicep] = useState('ALL');
   const [filterHta, setFilterHta] = useState(initialDrilldown?.htaCompensated || 'ALL');
   const [filterDm2, setFilterDm2] = useState(initialDrilldown?.dm2Compensated || 'ALL');
@@ -104,6 +113,23 @@ export function PatientsView({
   const [filterSector, setFilterSector] = useState(initialDrilldown?.sectorName || 'ALL');
   const [filterOpenNeedOnly, setFilterOpenNeedOnly] = useState(Boolean(initialDrilldown?.hasOpenNeed));
   const [filterAgeGroup, setFilterAgeGroup] = useState('ALL');
+
+  useEffect(() => {
+    if (!initialDrilldown) return;
+    setShowAdvancedFilters(true);
+    setFilterStatus('Activo');
+    setFilterDiagnosis(initialDrilldown.diagnosis || 'ALL');
+    setFilterRisk(initialDrilldown.cvRisk || 'ALL');
+    setFilterCvQuickStatus(initialDrilldown.cvQuickStatus || 'ALL');
+    setFilterHta(initialDrilldown.htaCompensated || 'ALL');
+    setFilterDm2(initialDrilldown.dm2Compensated || 'ALL');
+    setFilterLdl(initialDrilldown.ldlCompensated || 'ALL');
+    setFilterMissedOnly(Boolean(initialDrilldown.isMissedFollowUp));
+    setFilterRenalIncomplete(Boolean(initialDrilldown.renalIncomplete));
+    setFilterWithoutSector(Boolean(initialDrilldown.withoutSector));
+    setFilterSector(initialDrilldown.sectorName || 'ALL');
+    setFilterOpenNeedOnly(Boolean(initialDrilldown.hasOpenNeed));
+  }, [initialDrilldown]);
 
   const [sorting, setSorting] = useState<{ id: string; desc: boolean }[]>([]);
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
@@ -129,13 +155,23 @@ export function PatientsView({
     responsibleName: true,
   });
 
-  const openNeedCounts = useMemo(() => {
-    const map = new Map<string, number>();
+  const openNeedsByPatient = useMemo(() => {
+    const map = new Map<string, ClinicalNeed[]>();
     needs
       .filter((n) => n.status === 'Abierta' || n.status === 'En gestión')
-      .forEach((n) => map.set(n.patientId, (map.get(n.patientId) ?? 0) + 1));
+      .forEach((n) => {
+        const list = map.get(n.patientId);
+        if (list) list.push(n);
+        else map.set(n.patientId, [n]);
+      });
     return map;
   }, [needs]);
+
+  const openNeedCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    openNeedsByPatient.forEach((list, patientId) => map.set(patientId, list.length));
+    return map;
+  }, [openNeedsByPatient]);
 
   const patientSummary = useMemo(() => {
     let activeCount = 0;
@@ -181,10 +217,17 @@ export function PatientsView({
   const handleSegmentChange = (seg: string) => {
     setFilterMissedOnly(false);
     setFilterOpenNeedOnly(false);
+    setFilterCvQuickStatus('ALL');
     if (seg === 'ALL') {
       setFilterStatus('ALL');
+      setFilterHta('ALL');
+      setFilterDm2('ALL');
+      setFilterRisk('ALL');
     } else if (seg === 'Activo') {
       setFilterStatus('Activo');
+      setFilterHta('ALL');
+      setFilterDm2('ALL');
+      setFilterRisk('ALL');
     } else if (seg === 'needs') {
       setFilterStatus('Activo');
       setFilterOpenNeedOnly(true);
@@ -221,6 +264,12 @@ export function PatientsView({
       } else if (filterRisk !== 'ALL' && p.cvRisk.recordedRisk !== filterRisk) {
         return false;
       }
+      if (
+        filterCvQuickStatus !== 'ALL' &&
+        classifyPatientCvStatus(p, openNeedsByPatient.get(p.id) ?? [], effectiveCutDate) !== filterCvQuickStatus
+      ) {
+        return false;
+      }
       if (filterEcicep !== 'ALL' && p.ecicep.stratum !== filterEcicep) return false;
       if (filterHta !== 'ALL' && p.htaCompensated !== filterHta) return false;
       if (filterDm2 !== 'ALL' && p.dm2Compensated !== filterDm2) return false;
@@ -244,6 +293,7 @@ export function PatientsView({
     filterRurality,
     filterDiagnosis,
     filterRisk,
+    filterCvQuickStatus,
     filterEcicep,
     filterHta,
     filterDm2,
@@ -256,6 +306,8 @@ export function PatientsView({
     filterOpenNeedOnly,
     filterAgeGroup,
     openNeedCounts,
+    openNeedsByPatient,
+    effectiveCutDate,
   ]);
 
   const toggleSelect = (id: string) => {
@@ -505,6 +557,7 @@ export function PatientsView({
     setFilterStatus('Activo');
     setFilterDiagnosis('ALL');
     setFilterRisk('ALL');
+    setFilterCvQuickStatus('ALL');
     setFilterEcicep('ALL');
     setFilterHta('ALL');
     setFilterDm2('ALL');
@@ -524,7 +577,7 @@ export function PatientsView({
       <ModuleHeader
         icon={<Users className="w-5 h-5" />}
         title="Gestión Avanzada de Pacientes"
-        description={`Mostrando ${filteredPatients.length} de ${patients.length} pacientes sintéticos · Sin eliminación física desde vista operativa.`}
+        description={`Mostrando ${filteredPatients.length} de ${patients.length} ${demoMode ? 'pacientes sintéticos' : 'pacientes'} · Sin eliminación física desde vista operativa.`}
         actions={
           roleDef.canExportNominal && (
             <button
@@ -772,6 +825,16 @@ export function PatientsView({
               <option value="No evaluable">No evaluable</option>
             </select>
             <select
+              value={filterCvQuickStatus}
+              onChange={(e) => setFilterCvQuickStatus(e.target.value as CvCompensationQuickFilter)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+            >
+              <option value="ALL">Estado RCV: Todos</option>
+              <option value="COMPENSADO">Riesgo CV compensado</option>
+              <option value="EN_SEGUIMIENTO">En seguimiento</option>
+              <option value="ALTA_SOSPECHA">Alta sospecha descomp.</option>
+            </select>
+            <select
               value={filterEcicep}
               onChange={(e) => setFilterEcicep(e.target.value)}
               className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
@@ -950,7 +1013,7 @@ export function PatientsView({
         title="Exportar Nómina Autorizada"
         message={`Se exportará una nómina en formato Excel con ${
           selectedList.length > 0 ? selectedList.length : filteredPatients.length
-        } pacientes sintéticos conforme a los filtros activos. Esta acción quedará registrada en auditoría.`}
+        } ${demoMode ? 'pacientes sintéticos' : 'pacientes'} conforme a los filtros activos. Esta acción quedará registrada en auditoría.`}
         confirmLabel="Exportar Excel"
         onConfirm={handleExportExcel}
         onCancel={() => setConfirmAction(null)}

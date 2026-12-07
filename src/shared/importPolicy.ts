@@ -61,3 +61,78 @@ export function findPatientByNominalIdentity(
 
   return undefined;
 }
+
+export interface NominalPatientIndex {
+  find: (opts: {
+    id?: string;
+    rutBody?: string;
+    pseudonymizedEhrId?: string;
+    fullName?: string;
+  }) => Patient | undefined;
+  add: (patient: Patient) => void;
+}
+
+/**
+ * Índice O(1) para cruce nominal (RUT/pseudo-EHR/Nombre/ID), evitando búsquedas
+ * lineales O(N²) durante importaciones masivas y previsualizaciones en el cliente.
+ */
+export function createNominalPatientIndex(patients: Patient[]): NominalPatientIndex {
+  const byId = new Map<string, Patient>();
+  const byPseudoEhr = new Map<string, Patient>();
+  const byRutBody = new Map<string, Patient>();
+  const byNormName = new Map<string, Patient>();
+
+  const indexOne = (p: Patient) => {
+    if (p.id && !byId.has(p.id)) byId.set(p.id, p);
+    if (p.externalEhrId && !byPseudoEhr.has(p.externalEhrId)) {
+      byPseudoEhr.set(p.externalEhrId, p);
+    }
+    const r1 = extractRutBody(p.rutMasked);
+    if (r1 && !byRutBody.has(r1)) byRutBody.set(r1, p);
+    const r2 = extractRutBody(p.externalEhrId);
+    if (r2 && !byRutBody.has(r2)) byRutBody.set(r2, p);
+    const norm = normalizeHeader(p.fullName);
+    if (norm && !byNormName.has(norm)) byNormName.set(norm, p);
+  };
+
+  for (let i = 0; i < patients.length; i++) {
+    indexOne(patients[i]);
+  }
+
+  return {
+    add(patient: Patient) {
+      indexOne(patient);
+    },
+    find(opts) {
+      const id = String(opts.id || '').trim();
+      if (id) {
+        const hit = byId.get(id);
+        if (hit) return hit;
+      }
+
+      const pseudoEhr = String(opts.pseudonymizedEhrId || '').trim();
+      if (pseudoEhr) {
+        const hit = byPseudoEhr.get(pseudoEhr);
+        if (hit) return hit;
+      }
+
+      const rutBody = String(opts.rutBody || '').trim();
+      if (rutBody) {
+        const hit = byRutBody.get(rutBody);
+        if (hit) return hit;
+      }
+
+      const fullName = String(opts.fullName || '').trim();
+      if (fullName) {
+        const normTarget = normalizeHeader(fullName);
+        if (normTarget) {
+          const hit = byNormName.get(normTarget);
+          if (hit) return hit;
+        }
+      }
+
+      return undefined;
+    },
+  };
+}
+

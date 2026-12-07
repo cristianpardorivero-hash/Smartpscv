@@ -594,10 +594,70 @@ export class PscvRepository {
     };
   }
 
-  public recomputeAllNeeds(cutDate = this.state.defaultCutDate): void {
-    for (const p of this.state.patients) {
-      this.recomputePatientAndNeeds(p, cutDate);
+  public recomputePatientsBatchAndNeeds(
+    patients: Patient[],
+    cutDate = this.state.defaultCutDate
+  ): void {
+    if (patients.length === 0) return;
+
+    const uniquePatients: Patient[] = [];
+    const touchedIds = new Set<string>();
+    for (const p of patients) {
+      if (p && !touchedIds.has(p.id)) {
+        touchedIds.add(p.id);
+        uniquePatients.push(p);
+      }
     }
+
+    const existingByPatientAndKey = new Map<string, ClinicalNeed>();
+    const preservedOtherNeeds: ClinicalNeed[] = [];
+    for (const n of this.state.clinicalNeeds) {
+      if (touchedIds.has(n.patientId)) {
+        existingByPatientAndKey.set(`${n.patientId}::${n.dedupKey}`, n);
+      } else {
+        preservedOtherNeeds.push(n);
+      }
+    }
+
+    const freshBatchNeeds: ClinicalNeed[] = [];
+    for (const patient of uniquePatients) {
+      const updated = recomputePatientClinicalState(patient, cutDate);
+      patient.renal = updated.renal;
+      patient.cvRisk = updated.cvRisk;
+      patient.htaCompensated = updated.htaCompensated;
+      patient.dm2Compensated = updated.dm2Compensated;
+      patient.ldlCompensated = updated.ldlCompensated;
+      patient.multifactorialControlled = updated.multifactorialControlled;
+      patient.daysSinceLastControl = updated.daysSinceLastControl;
+      patient.isMissedFollowUp = updated.isMissedFollowUp;
+
+      const generated = generatePatientNeeds(patient, this.state.clinicalRules, cutDate);
+      for (const n of generated) {
+        const prev = existingByPatientAndKey.get(`${patient.id}::${n.dedupKey}`);
+        if (prev) {
+          freshBatchNeeds.push({
+            ...n,
+            id: prev.id,
+            status: prev.status,
+            responsibleName: prev.responsibleName,
+            actionsTaken: prev.actionsTaken,
+            outcome: prev.outcome,
+            justification: prev.justification,
+            validatedBy: prev.validatedBy ?? null,
+            validatedAt: prev.validatedAt ?? null,
+            linkedAppointmentId: prev.linkedAppointmentId ?? null,
+          });
+        } else {
+          freshBatchNeeds.push(n);
+        }
+      }
+    }
+
+    this.state.clinicalNeeds = [...freshBatchNeeds, ...preservedOtherNeeds];
+  }
+
+  public recomputeAllNeeds(cutDate = this.state.defaultCutDate): void {
+    this.recomputePatientsBatchAndNeeds(this.state.patients, cutDate);
     this.persist();
   }
 

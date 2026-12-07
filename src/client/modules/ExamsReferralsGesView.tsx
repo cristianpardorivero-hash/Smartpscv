@@ -24,7 +24,12 @@ import {
   SlidersHorizontal,
   User,
 } from 'lucide-react';
-import { computeExamValidity, getLatestLab } from '../../shared/rulesEngine';
+import {
+  computeExamValidity,
+  computeNonHdlCholesterol,
+  evaluateLabClinicalStatus,
+  getLatestLab,
+} from '../../shared/rulesEngine';
 import { AnalyteType, Patient, Referral, RoleDefinition } from '../../shared/types';
 import { pscvApi } from '../api';
 import {
@@ -51,21 +56,35 @@ type ExamValidityTab = 'ALL' | 'Vencido' | 'Sin registro' | 'Próximo a vencer' 
 type ExamSortKey = 'priority' | 'dateAsc' | 'valueDesc' | 'name';
 
 const ANALYTE_META: Record<AnalyteType, { label: string; defaultUnit: string }> = {
-  HbA1c: { label: 'HbA1c', defaultUnit: '%' },
+  HbA1c: { label: 'HbA1c (6m DM2 desc. / 12m)', defaultUnit: '%' },
   LDL: { label: 'Colesterol LDL', defaultUnit: 'mg/dL' },
-  VFGe: { label: 'VFGe (Función Renal)', defaultUnit: 'mL/min/1.73m²' },
-  RAC: { label: 'RAC (Albuminuria)', defaultUnit: 'mg/g' },
-  Creatinina: { label: 'Creatinina', defaultUnit: 'mg/dL' },
-  Glicemia: { label: 'Glicemia', defaultUnit: 'mg/dL' },
-  Potasio: { label: 'Potasio', defaultUnit: 'mEq/L' },
-  Albumina: { label: 'Albúmina', defaultUnit: 'g/dL' },
-  GlicemiaPostprandial: { label: 'Glicemia Postprandial', defaultUnit: 'mg/dL' },
+  NoHDL: { label: 'Colesterol No-HDL (ColTotal − HDL)', defaultUnit: 'mg/dL' },
   ColesterolTotal: { label: 'Colesterol Total', defaultUnit: 'mg/dL' },
   HDL: { label: 'Colesterol HDL', defaultUnit: 'mg/dL' },
   Trigliceridos: { label: 'Triglicéridos', defaultUnit: 'mg/dL' },
+  VFGe: { label: 'VFGe (Función Renal)', defaultUnit: 'mL/min/1.73m²' },
+  RAC: { label: 'RAC (Albuminuria)', defaultUnit: 'mg/g' },
+  Creatinina: { label: 'Creatinina', defaultUnit: 'mg/dL' },
+  Glicemia: { label: 'Glicemia Ayunas', defaultUnit: 'mg/dL' },
+  GlicemiaPostprandial: { label: 'Glicemia Postprandial', defaultUnit: 'mg/dL' },
+  Albumina: { label: 'Albúmina Sérica', defaultUnit: 'g/dL' },
+  Potasio: { label: 'Potasio', defaultUnit: 'mEq/L' },
 };
 
-const CORE_PANEL_ANALYTES: AnalyteType[] = ['HbA1c', 'LDL', 'VFGe', 'RAC', 'Creatinina', 'Glicemia'];
+const CORE_PANEL_ANALYTES: AnalyteType[] = [
+  'HbA1c',
+  'LDL',
+  'ColesterolTotal',
+  'HDL',
+  'Trigliceridos',
+  'VFGe',
+  'RAC',
+  'Creatinina',
+  'Glicemia',
+  'GlicemiaPostprandial',
+  'Albumina',
+];
+const ENTRY_ANALYTES: AnalyteType[] = CORE_PANEL_ANALYTES.concat(['Potasio']);
 const MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 function formatShortDateEs(isoDate: string | null | undefined): string {
@@ -150,18 +169,40 @@ export function ExamsReferralsGesView({
     [patients]
   );
 
+  const getValidityWindowMonths = (p: Patient, analyte: AnalyteType): number => {
+    if (analyte === 'HbA1c' && p.dm2Compensated === 'No compensado') return 6;
+    return 12;
+  };
+
   const baseExamRows = useMemo(() => {
     return patients
       .filter((p) => p.programStatus === 'Activo')
       .filter((p) => sectorFilter === 'ALL' || p.sectorName === sectorFilter)
       .map((p) => {
-        const lab = getLatestLab(p, selectedAnalyte);
-        const validity = computeExamValidity(lab?.sampledAt, cutDate, 12);
+        const computedNoHdl = selectedAnalyte === 'NoHDL' ? computeNonHdlCholesterol(p) : null;
+        const lab =
+          selectedAnalyte === 'NoHDL'
+            ? computedNoHdl
+              ? {
+                  id: `nohdl-${p.id}`,
+                  analyte: 'NoHDL' as AnalyteType,
+                  valueNumeric: computedNoHdl.value,
+                  unit: 'mg/dL',
+                  sampledAt: computedNoHdl.sampledAt,
+                  operationalStatus: 'Resultado disponible' as const,
+                  validityStatus: computeExamValidity(computedNoHdl.sampledAt, cutDate, 12),
+                  clinicalStatus: evaluateLabClinicalStatus('NoHDL', computedNoHdl.value, p),
+                  sourceLab: 'Derivado automático (ColTotal − HDL)',
+                }
+              : undefined
+            : getLatestLab(p, selectedAnalyte);
+        const validityMonths = getValidityWindowMonths(p, selectedAnalyte);
+        const validity = computeExamValidity(lab?.sampledAt, cutDate, validityMonths);
         const operational = lab?.operationalStatus ?? 'No solicitado';
         const clinical = lab?.clinicalStatus ?? 'Sin registro';
         const panelSummary = (['HbA1c', 'LDL', 'VFGe', 'RAC'] as AnalyteType[]).map((an) => {
           const item = getLatestLab(p, an);
-          const v = computeExamValidity(item?.sampledAt, cutDate, 12);
+          const v = computeExamValidity(item?.sampledAt, cutDate, getValidityWindowMonths(p, an));
           return { analyte: an, validity: v, clinical: item?.clinicalStatus ?? 'Sin registro', lab: item };
         });
 
@@ -173,6 +214,7 @@ export function ExamsReferralsGesView({
           patient: p,
           lab,
           validity,
+          validityMonths,
           operational,
           clinical,
           panelSummary,
@@ -1094,11 +1136,12 @@ export function ExamsReferralsGesView({
   };
 
   const openAddLabDrawer = (patient: Patient, analyte: AnalyteType = selectedAnalyte) => {
+    const safeAnalyte: AnalyteType = analyte === 'NoHDL' ? 'ColesterolTotal' : analyte;
     setLabDrawerPatient(patient);
     setLabForm({
-      analyte,
+      analyte: safeAnalyte,
       valueNumeric: '',
-      unit: ANALYTE_META[analyte].defaultUnit,
+      unit: ANALYTE_META[safeAnalyte].defaultUnit,
       sampledAt: cutDate,
       sourceLab: 'Laboratorio Hospital de Curepto',
     });
@@ -1364,12 +1407,11 @@ export function ExamsReferralsGesView({
             onChange={(e) => setSelectedAnalyte(e.target.value as AnalyteType)}
             className="px-3 py-2 text-xs font-semibold rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
-            <option value="HbA1c">HbA1c</option>
-            <option value="LDL">Colesterol LDL</option>
-            <option value="VFGe">VFGe (Función Renal)</option>
-            <option value="RAC">RAC (Albuminuria)</option>
-            <option value="Creatinina">Creatinina</option>
-            <option value="Glicemia">Glicemia</option>
+            {(Object.keys(ANALYTE_META) as AnalyteType[]).map((an) => (
+              <option key={an} value={an}>
+                {ANALYTE_META[an].label}
+              </option>
+            ))}
           </select>
 
           <div className="relative flex-1 sm:w-52 min-w-[180px]">
@@ -1575,6 +1617,11 @@ export function ExamsReferralsGesView({
                               Vigente
                             </span>
                           )}
+                          {r.validityMonths === 6 && (
+                            <div className="text-[10px] text-amber-700 dark:text-amber-300 mt-0.5 font-medium">
+                              Regla 6m (DM2 desc.)
+                            </div>
+                          )}
                         </td>
 
                         {/* ÚLTIMO VALOR */}
@@ -1703,14 +1750,14 @@ export function ExamsReferralsGesView({
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                               {CORE_PANEL_ANALYTES.map((an) => {
                                 const item = getLatestLab(r.patient, an);
-                                const val = computeExamValidity(item?.sampledAt, cutDate, 12);
+                                const val = computeExamValidity(item?.sampledAt, cutDate, getValidityWindowMonths(r.patient, an));
                                 return (
                                   <div
                                     key={an}
                                     className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between gap-1.5"
                                   >
                                     <div className="flex items-center justify-between gap-2">
-                                      <span className="font-semibold text-slate-800 dark:text-slate-100">{an}</span>
+                                      <span className="font-semibold text-slate-800 dark:text-slate-100">{ANALYTE_META[an].label.split(' (')[0]}</span>
                                       <StatusIndicator
                                         tone={
                                           val === 'Vigente'
@@ -1745,6 +1792,68 @@ export function ExamsReferralsGesView({
                                   </div>
                                 );
                               })}
+
+                              {(() => {
+                                const noHdl = computeNonHdlCholesterol(r.patient);
+                                const noHdlVal = computeExamValidity(noHdl?.sampledAt, cutDate, 12);
+                                const noHdlStatus = noHdl ? evaluateLabClinicalStatus('NoHDL', noHdl.value, r.patient) : 'Sin registro';
+                                return (
+                                  <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between gap-1.5">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-semibold text-slate-800 dark:text-slate-100">Colesterol No-HDL</span>
+                                      <StatusIndicator
+                                        tone={noHdlVal === 'Vigente' ? (noHdlStatus === 'Dentro de meta' ? 'success' : 'warning') : 'neutral'}
+                                        label={noHdl ? noHdlVal : 'No calculable'}
+                                      />
+                                    </div>
+                                    <div className="flex items-baseline justify-between">
+                                      <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                                        {noHdl ? `${noHdl.value} mg/dL` : 'Sin ColTotal/HDL'}
+                                      </span>
+                                      <span className="text-[10px] text-slate-500 font-mono">
+                                        {noHdl ? formatShortDateEs(noHdl.sampledAt) : '--'}
+                                      </span>
+                                    </div>
+                                    <div className="text-[10px] text-slate-500">{noHdlStatus}</div>
+                                  </div>
+                                );
+                              })()}
+
+                              <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between gap-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1">
+                                    <Activity className="w-3.5 h-3.5 text-slate-400" />
+                                    Electrocardiograma
+                                  </span>
+                                  <StatusIndicator
+                                    tone={
+                                      computeExamValidity(r.patient.ecgLastAt ?? undefined, cutDate, 12) === 'Vigente'
+                                        ? 'success'
+                                        : 'danger'
+                                    }
+                                    label={computeExamValidity(r.patient.ecgLastAt ?? undefined, cutDate, 12)}
+                                  />
+                                </div>
+                                <div className="text-[11px] text-slate-600 dark:text-slate-300 font-mono">
+                                  {r.patient.ecgLastAt ? `Último ECG: ${formatShortDateEs(r.patient.ecgLastAt)}` : 'Sin ECG registrado'}
+                                </div>
+                              </div>
+
+                              <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between gap-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1">
+                                    <Activity className="w-3.5 h-3.5 text-indigo-400" />
+                                    Holter de PA (MAPA)
+                                  </span>
+                                  <StatusIndicator
+                                    tone={r.patient.holterLastAt ? 'info' : 'neutral'}
+                                    label={r.patient.holterLastAt ? 'Registrado' : 'Sin registro'}
+                                  />
+                                </div>
+                                <div className="text-[11px] text-slate-600 dark:text-slate-300 font-mono">
+                                  {r.patient.holterLastAt ? `Último Holter: ${formatShortDateEs(r.patient.holterLastAt)}` : 'Sin Holter de PA'}
+                                </div>
+                              </div>
 
                               <div className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col justify-between gap-1.5">
                                 <div className="flex items-center justify-between gap-2">
@@ -1896,7 +2005,7 @@ export function ExamsReferralsGesView({
                 }}
                 className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
               >
-                {CORE_PANEL_ANALYTES.map((an) => (
+                {ENTRY_ANALYTES.map((an) => (
                   <option key={an} value={an}>
                     {ANALYTE_META[an].label}
                   </option>

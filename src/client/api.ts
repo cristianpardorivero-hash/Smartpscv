@@ -521,6 +521,19 @@ export const pscvApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  createUser: (body: {
+    fullName: string;
+    email: string;
+    roleCode: UserAccount['roleCode'];
+    institutionId: string;
+    sectorId?: string | null;
+    password: string;
+    isActive?: boolean;
+  }) =>
+    apiFetch<{ user: UserAccount }>('/api/users', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   updateUser: (
     id: string,
     body: { isActive?: boolean; mfaEnabled?: boolean; resetMfa?: boolean; sectorId?: string | null }

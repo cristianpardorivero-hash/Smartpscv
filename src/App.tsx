@@ -144,11 +144,26 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-const PERIOD_TO_CUTDATE: Record<string, string> = {
-  '2026-12': '2026-12-02',
-  '2026-11': '2026-11-30',
-  '2026-Q4': '2026-12-31',
-};
+function buildCutDatePresets(baseDate: string): Array<{ id: string; label: string; cutDate: string }> {
+  const safeBase = /^\d{4}-\d{2}-\d{2}$/.test(baseDate) ? baseDate : new Date().toISOString().slice(0, 10);
+  const year = Number(safeBase.slice(0, 4));
+  const month = Number(safeBase.slice(5, 7));
+  const prevMonthEndDate = new Date(Date.UTC(year, month - 1, 0));
+  const prevMonthEnd = prevMonthEndDate.toISOString().slice(0, 10);
+  const prevMonthLabel = prevMonthEnd.slice(0, 7);
+  const presets = [
+    { id: 'current', label: `Corte actual (${safeBase})`, cutDate: safeBase },
+    { id: 'prev-month', label: `Cierre ${prevMonthLabel}`, cutDate: prevMonthEnd },
+    { id: 'sem1', label: `Corte REM Jun ${year}`, cutDate: `${year}-06-30` },
+    { id: 'sem2', label: `Corte REM Dic ${year}`, cutDate: `${year}-12-31` },
+  ];
+  const seen = new Set<string>();
+  return presets.filter((p) => {
+    if (seen.has(p.cutDate)) return false;
+    seen.add(p.cutDate);
+    return true;
+  });
+}
 
 const MODULE_DESCRIPTIONS: Partial<Record<ModuleKey, { title: string; subtitle: string }>> = {
   dashboard: {
@@ -203,7 +218,7 @@ export default function App() {
   const queryClient = useQueryClient();
   const [authToken, setAuthTokenState] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [flyoutGroupId, setFlyoutGroupId] = useState<string | null>(null);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
@@ -221,7 +236,6 @@ export default function App() {
   // Global Top Bar Filters
   const [institutionId, setInstitutionId] = useState('inst-curepto');
   const [sectorId, setSectorId] = useState('ALL');
-  const [period, setPeriod] = useState('2026-12');
   const [cutDate, setCutDate] = useState('2026-12-02');
   const [globalSearch, setGlobalSearch] = useState('');
   const [showNotifs, setShowNotifs] = useState(false);
@@ -478,10 +492,17 @@ export default function App() {
     }
   };
 
+  const navigateToModule = (mod: ModuleKey) => {
+    setActivePatientId(null);
+    setDrilldownFilter(null);
+    setFlyoutGroupId(null);
+    setMobileNavOpen(false);
+    setActiveModule(mod);
+  };
+
   const handleOpenFullRecord = (patientId: string) => {
     setQuickPatientId(null);
     setActivePatientId(patientId);
-    setActiveModule('pacientes');
   };
 
   const handleRequestAppointment = async (patient: Patient, need?: ClinicalNeed) => {
@@ -527,6 +548,25 @@ export default function App() {
 
   const unreadNotifs = boot?.notifications.filter((n) => !n.isRead).length ?? 0;
 
+  const visibleNavGroups = useMemo(() => {
+    if (!boot) return [];
+    const roleCode = boot.activeUser.roleCode;
+    return NAV_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter((item) => isModuleAllowedForRole(roleCode, item.id)),
+    })).filter((group) => group.items.length > 0);
+  }, [boot?.activeUser?.roleCode]);
+
+  const cutDatePresets = useMemo(
+    () => buildCutDatePresets(boot?.defaultCutDate || '2026-12-02'),
+    [boot?.defaultCutDate]
+  );
+
+  const selectedPresetId = useMemo(
+    () => cutDatePresets.find((p) => p.cutDate === cutDate)?.id ?? 'custom',
+    [cutDatePresets, cutDate]
+  );
+
   const { activeGroupId, headerTitle, headerSubtitle, breadcrumbLabel } = useMemo(() => {
     const instName =
       effectiveInstitutionId === 'ALL'
@@ -555,7 +595,7 @@ export default function App() {
       headerSubtitle: `${instName} · Corte ${cutDate}`,
       breadcrumbLabel: 'Dashboard',
     };
-  }, [activeModule, activeFullPatient, boot?.institutions, institutionId, cutDate]);
+  }, [activeModule, activeFullPatient, boot?.institutions, effectiveInstitutionId, cutDate]);
 
   if (!authToken) {
     if (loadingAuthStatus || !authStatus) {
@@ -623,11 +663,7 @@ export default function App() {
         <div className="h-16 px-3.5 flex items-center justify-between border-b border-slate-200/70 dark:border-slate-800">
           <button
             type="button"
-            onClick={() => {
-              setActivePatientId(null);
-              setActiveModule('dashboard');
-              setFlyoutGroupId(null);
-            }}
+            onClick={() => navigateToModule('dashboard')}
             className={`flex items-center gap-2.5 min-w-0 ${sidebarCollapsed && !mobileNavOpen ? 'mx-auto' : ''}`}
             title="PSCV Intelligence PRO"
           >
@@ -659,19 +695,15 @@ export default function App() {
         {/* Navigation: Slim Rail with Group Flyouts when Collapsed OR Accordion Tree when Expanded */}
         {sidebarCollapsed && !mobileNavOpen ? (
           <nav className="flex-1 flex flex-col items-center py-4 px-2 gap-1.5 relative" aria-label="Navegación principal">
-            {/* Direct Daily Core Icons (Gestión General) */}
-            {NAV_GROUPS[0].items.map((item) => {
+            {/* Direct Daily Core Icons (Gestión General — filtered by RBAC) */}
+            {(visibleNavGroups[0]?.items ?? []).map((item) => {
               const isActive = activeModule === item.id && !activePatientId;
               return (
                 <button
                   key={item.id}
                   type="button"
                   title={item.label}
-                  onClick={() => {
-                    setActivePatientId(null);
-                    setActiveModule(item.id);
-                    setFlyoutGroupId(null);
-                  }}
+                  onClick={() => navigateToModule(item.id)}
                   className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all ${
                     isActive
                       ? 'bg-white dark:bg-slate-800 text-rose-600 dark:text-rose-400 shadow-xs border border-slate-200/80 dark:border-slate-700'
@@ -683,10 +715,10 @@ export default function App() {
               );
             })}
 
-            <div className="w-6 h-px bg-slate-200 dark:bg-slate-800 my-1.5" />
+            {visibleNavGroups.length > 1 && <div className="w-6 h-px bg-slate-200 dark:bg-slate-800 my-1.5" />}
 
-            {/* Group Flyout Hubs for Asistencial, Inteligencia, Administración */}
-            {NAV_GROUPS.slice(1).map((group) => {
+            {/* Group Flyout Hubs for Asistencial, Inteligencia, Administración (filtered by RBAC) */}
+            {visibleNavGroups.slice(1).map((group) => {
               const isGroupActive = activeGroupId === group.id;
               const isFlyoutOpen = flyoutGroupId === group.id;
               return (
@@ -717,11 +749,7 @@ export default function App() {
                             <button
                               key={item.id}
                               type="button"
-                              onClick={() => {
-                                setActivePatientId(null);
-                                setActiveModule(item.id);
-                                setFlyoutGroupId(null);
-                              }}
+                              onClick={() => navigateToModule(item.id)}
                               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors ${
                                 isActive
                                   ? 'bg-slate-900 text-white dark:bg-rose-600'
@@ -742,7 +770,7 @@ export default function App() {
           </nav>
         ) : (
           <nav className="flex-1 overflow-y-auto p-3 space-y-3" aria-label="Navegación principal">
-            {NAV_GROUPS.map((group) => (
+            {visibleNavGroups.map((group) => (
               <div key={group.id}>
                 <button
                   type="button"
@@ -764,11 +792,7 @@ export default function App() {
                         <button
                           key={item.id}
                           type="button"
-                          onClick={() => {
-                            setActivePatientId(null);
-                            setActiveModule(item.id);
-                            setMobileNavOpen(false);
-                          }}
+                          onClick={() => navigateToModule(item.id)}
                           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors ${
                             isActive
                               ? 'bg-white dark:bg-slate-800 text-rose-800 dark:text-rose-300 shadow-xs border border-slate-200/80 dark:border-slate-700'
@@ -830,7 +854,7 @@ export default function App() {
                 <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                   <span>{breadcrumbLabel}</span>
                   <span>·</span>
-                  <span>Datos 100% sintéticos</span>
+                  <span>{boot.demoMode ? 'Datos sintéticos (Demo)' : 'Base clínica activa'}</span>
                 </div>
                 <h1 className="text-lg md:text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 font-display truncate">
                   {headerTitle}
@@ -908,7 +932,9 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setShowNotifs(false);
-                          if (n.targetModule) setActiveModule(n.targetModule as ModuleKey);
+                          if (n.targetModule && isModuleAllowedForRole(boot.activeUser.roleCode, n.targetModule)) {
+                            navigateToModule(n.targetModule as ModuleKey);
+                          }
                         }}
                         className="w-full text-left p-2.5 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-100 dark:border-slate-800"
                       >
@@ -1057,20 +1083,22 @@ export default function App() {
               </select>
 
               <select
-                aria-label="Período"
-                value={period}
+                aria-label="Corte rápido"
+                value={selectedPresetId}
                 onChange={(e) => {
-                  const val = e.target.value;
-                  setPeriod(val);
-                  if (PERIOD_TO_CUTDATE[val]) {
-                    setCutDate(PERIOD_TO_CUTDATE[val]);
-                  }
+                  const found = cutDatePresets.find((p) => p.id === e.target.value);
+                  if (found) setCutDate(found.cutDate);
                 }}
                 className="px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.03)] font-mono text-slate-700 dark:text-slate-300"
               >
-                <option value="2026-12">Período 2026-12</option>
-                <option value="2026-11">Período 2026-11</option>
-                <option value="2026-Q4">Trimestre IV 2026</option>
+                {cutDatePresets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.label}
+                  </option>
+                ))}
+                {selectedPresetId === 'custom' && (
+                  <option value="custom">Corte personalizado ({cutDate})</option>
+                )}
               </select>
 
               <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.03)] text-[11px] text-slate-500">
@@ -1163,7 +1191,9 @@ export default function App() {
                 <PatientsView
                   patients={workspace.patients}
                   needs={workspace.clinicalNeeds}
+                  cutDate={cutDate}
                   roleDef={boot.roleDef}
+                  demoMode={boot.demoMode}
                   initialDrilldown={drilldownFilter}
                   onClearDrilldown={() => setDrilldownFilter(null)}
                   onOpenRecord={(id) => handleOpenFullRecord(id)}

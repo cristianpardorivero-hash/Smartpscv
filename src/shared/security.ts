@@ -80,6 +80,20 @@ export function scanAndSanitizeForDlp(
     return '[RUT_REDACTADO]';
   });
 
+  // 1b. Obfuscated / spaced / underscore-separated Chilean RUTs (e.g., "1 2 . 3 4 5 . 6 7 8 - 9" or "12_345_678-K")
+  const obfuscatedRutRegex =
+    /(?<!\d)(?:\d[\s._-]*){7,8}[\s_-]+[\dkK*](?![\w\d])/g;
+  redacted = redacted.replace(obfuscatedRutRegex, (match) => {
+    const compact = match.replace(/[\s._-]/g, '');
+    if (compact.length < 8 || compact.length > 9) return match;
+    findings.push({
+      type: 'RUT_CHILENO',
+      label: 'RUT / RUN chileno (formato espaciado u ofuscado)',
+      matchPreview: `${compact.slice(0, 2)}*****`,
+    });
+    return '[RUT_REDACTADO]';
+  });
+
   // 2. Unformatted 7-8 digit patient RUT body preceded by RUT/RUN/paciente keywords
   const rutBodyRegex = /\b(rut|run|paciente)\s*[:#-]?\s*(\d{7,8})\b/gi;
   redacted = redacted.replace(rutBodyRegex, (_full, kw: string, digits: string) => {

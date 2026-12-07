@@ -4,6 +4,7 @@ import { sanitizeExcelCell } from '../shared/security';
 import {
   extractProceduresFromSheetRows,
   REMP_AGE_RANGES,
+  REMP_EQUITY_COLS,
   RempMatrixResult,
   RempProcedureRecord,
 } from '../shared/rempEngine';
@@ -247,6 +248,17 @@ function cellValueToPrimitive(value: ExcelJS.CellValue): string | number | boole
   return String(value);
 }
 
+export const MAX_IMPORT_COLUMNS = 120;
+const FORBIDDEN_HEADER_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
+export function sanitizeImportHeaderKey(rawHeader: string, index: number): string {
+  const trimmed = rawHeader.trim().slice(0, 120);
+  if (!trimmed || FORBIDDEN_HEADER_KEYS.has(trimmed.toLowerCase())) {
+    return `Col_${index + 1}`;
+  }
+  return trimmed;
+}
+
 /**
  * Simple RFC-4180 compliant CSV parser (handles semicolon or comma delimiters used in Chilean Excel exports).
  */
@@ -301,15 +313,17 @@ function parseCsvText(csvText: string): Record<string, string | number | boolean
   const nonEmptyRows = rows.filter((r) => r.some((cell) => cell.trim() !== ''));
   if (nonEmptyRows.length < 2) return [];
 
-  const headers = nonEmptyRows[0].map((h, idx) => h.trim() || `Col_${idx + 1}`);
+  const headers = nonEmptyRows[0]
+    .slice(0, MAX_IMPORT_COLUMNS)
+    .map((h, idx) => sanitizeImportHeaderKey(h, idx));
   const result: Record<string, string | number | boolean | null>[] = [];
   const limit = Math.min(nonEmptyRows.length, MAX_IMPORT_ROWS + 1);
   for (let r = 1; r < limit; r++) {
-    const obj: Record<string, string | number | boolean | null> = {};
+    const obj: Record<string, string | number | boolean | null> = Object.create(null);
     for (let c = 0; c < headers.length; c++) {
       obj[headers[c]] = nonEmptyRows[r][c] ?? '';
     }
-    result.push(obj);
+    result.push({ ...obj });
   }
   return result;
 }
@@ -375,15 +389,12 @@ export async function parseUploadedSpreadsheet(
       }
       const values = row.values as ExcelJS.CellValue[];
       // ExcelJS row.values is 1-indexed (index 0 is empty)
-      const cells = values.slice(1).map(cellValueToPrimitive);
+      const cells = values.slice(1, MAX_IMPORT_COLUMNS + 1).map(cellValueToPrimitive);
       if (rowNumber === 1 || headers.length === 0) {
-        headers = cells.map((c, idx) => {
-          const text = String(c ?? '').trim();
-          return text || `Col_${idx + 1}`;
-        });
+        headers = cells.map((c, idx) => sanitizeImportHeaderKey(String(c ?? ''), idx));
         return;
       }
-      const record: Record<string, string | number | boolean | null> = {};
+      const record: Record<string, string | number | boolean | null> = Object.create(null);
       let hasValue = false;
       for (let i = 0; i < headers.length; i++) {
         const val = cells[i] ?? '';
@@ -391,7 +402,7 @@ export async function parseUploadedSpreadsheet(
         record[headers[i]] = val;
       }
       if (hasValue) {
-        rowsOut.push(record);
+        rowsOut.push({ ...record });
       }
     });
 
@@ -522,7 +533,7 @@ export async function buildRempCoordinateXlsxBuffer(
       r.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
     };
 
-    const writeColHeaders = (topRow: number, subRow: number, leftLabel: string) => {
+    const writeColHeaders = (topRow: number, subRow: number, leftLabel: string, includeDmHtaSubCol = false) => {
       ws.getCell(topRow, 1).value = leftLabel;
       ws.mergeCells(topRow, 1, subRow, 2);
       ws.getCell(topRow, 1).alignment = { horizontal: 'center', vertical: 'middle' };
@@ -540,6 +551,22 @@ export async function buildRempCoordinateXlsxBuffer(
         ws.getCell(subRow, band.colF).value = 'M';
       });
 
+      // Obligatorias Manual REM-P 2026 v1.1: Pueblos Originarios y Migrantes por sexo
+      ws.getCell(topRow, REMP_EQUITY_COLS.indigenousM).value = 'Pueblos Originarios';
+      ws.mergeCells(topRow, REMP_EQUITY_COLS.indigenousM, topRow, REMP_EQUITY_COLS.indigenousF);
+      ws.getCell(subRow, REMP_EQUITY_COLS.indigenousM).value = 'H';
+      ws.getCell(subRow, REMP_EQUITY_COLS.indigenousF).value = 'M';
+
+      ws.getCell(topRow, REMP_EQUITY_COLS.migrantsM).value = 'Migrantes';
+      ws.mergeCells(topRow, REMP_EQUITY_COLS.migrantsM, topRow, REMP_EQUITY_COLS.migrantsF);
+      ws.getCell(subRow, REMP_EQUITY_COLS.migrantsM).value = 'H';
+      ws.getCell(subRow, REMP_EQUITY_COLS.migrantsF).value = 'M';
+
+      if (includeDmHtaSubCol) {
+        ws.getCell(topRow, REMP_EQUITY_COLS.dmHtaPautaErc).value = 'DM2+HTA Pauta ERC';
+        ws.mergeCells(topRow, REMP_EQUITY_COLS.dmHtaPautaErc, subRow, REMP_EQUITY_COLS.dmHtaPautaErc);
+      }
+
       for (const rn of [topRow, subRow]) {
         const rr = ws.getRow(rn);
         rr.font = { bold: true, size: 8.5, color: { argb: 'FF0F172A' } };
@@ -555,7 +582,7 @@ export async function buildRempCoordinateXlsxBuffer(
     // Sección A headers: Row 9 title already above, Row 10-11 headers
     ws.getCell(9, 1).value = 'SECCIÓN A: PROGRAMA SALUD CARDIOVASCULAR (PSCV)';
     ws.getCell(9, 1).font = { bold: true, size: 10, color: { argb: 'FF0F172A' } };
-    writeColHeaders(10, 11, 'CONCEPTO');
+    writeColHeaders(10, 11, 'CONCEPTO', true);
 
     // Sección B headers: Row 25 title, Rows 26-27 headers (so data starts at exact Row 28)
     styleBanner(25, 'SECCIÓN B: METAS DE COMPENSACIÓN');
@@ -576,21 +603,65 @@ export async function buildRempCoordinateXlsxBuffer(
     ws.mergeCells(97, 1, 97, 5);
     ws.getCell(97, 1).font = { italic: true, size: 8.5, color: { argb: 'FF334155' } };
 
-    // Column widths matching official REM P4
+    // Column widths matching official REM P4 2026 (C–AG + AH–AL)
     ws.getColumn(1).width = 44;
     ws.getColumn(2).width = 48;
     ws.getColumn(3).width = 11;
     ws.getColumn(4).width = 10;
     ws.getColumn(5).width = 10;
-    for (let c = 6; c <= 33; c++) {
+    for (let c = 6; c <= 37; c++) {
       ws.getColumn(c).width = 6;
+    }
+    ws.getColumn(REMP_EQUITY_COLS.dmHtaPautaErc).width = 14;
+  }
+
+  // In template_injected mode, detect optional equity columns (>=34) and 2026 DM2+IC row safely
+  let tplIndMCol = 0;
+  let tplIndFCol = 0;
+  let tplMigMCol = 0;
+  let tplMigFCol = 0;
+  let tplDmIcRow = 0;
+  if (mode === 'template_injected') {
+    const normCell = (val: ExcelJS.CellValue) =>
+      String(cellValueToPrimitive(val) ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+
+    for (const hdrRowNum of [10, 26, 45]) {
+      const topRow = ws.getRow(hdrRowNum);
+      for (let c = 34; c <= 46; c++) {
+        const txt = normCell(topRow.getCell(c).value);
+        if (!tplIndMCol && (txt.includes('pueblo') || txt.includes('originario'))) {
+          tplIndMCol = c;
+          tplIndFCol = c + 1;
+        }
+        if (!tplMigMCol && txt.includes('migrante')) {
+          tplMigMCol = c;
+          tplMigFCol = c + 1;
+        }
+      }
+    }
+    for (let rn = 48; rn <= 80; rn++) {
+      const rowTxt = `${normCell(ws.getRow(rn).getCell(1).value)} ${normCell(ws.getRow(rn).getCell(2).value)}`;
+      if (rowTxt.includes('insuficiencia cardiaca')) {
+        tplDmIcRow = rn;
+        break;
+      }
     }
   }
 
-  // Write exact row/column coordinates (C=3, D=4, E=5, F..AG=6..33)
+  // Write exact row/column coordinates (C=3, D=4, E=5, F..AG=6..33, plus AH..AL)
   let rowsWritten = 0;
   for (const r of matrixResult.rows) {
-    const excelRow = ws.getRow(r.excelRow);
+    let targetRowNum = r.excelRow;
+    if (r.isSupplemental2026Row && mode === 'template_injected') {
+      if (!tplDmIcRow) continue; // Do not overwrite arbitrary rows on pre-2026 templates
+      targetRowNum = tplDmIcRow;
+    }
+
+    const excelRow = ws.getRow(targetRowNum);
     if (mode === 'standalone') {
       if (r.groupLabel) {
         excelRow.getCell(1).value = String(sanitizeExcelCell(r.groupLabel));
@@ -598,7 +669,7 @@ export async function buildRempCoordinateXlsxBuffer(
       } else {
         excelRow.getCell(1).value = String(sanitizeExcelCell(r.label));
         try {
-          ws.mergeCells(r.excelRow, 1, r.excelRow, 2);
+          ws.mergeCells(targetRowNum, 1, targetRowNum, 2);
         } catch {
           // Ignore if already merged
         }
@@ -623,6 +694,26 @@ export async function buildRempCoordinateXlsxBuffer(
     excelRow.getCell(5).value = r.totals[2];
     for (let j = 0; j < r.matrix.length; j++) {
       excelRow.getCell(6 + j).value = r.matrix[j];
+    }
+
+    // Write mandatory 2026 equity columns (always explicit 0 when empty per DEIS R.2/R.3/R.4)
+    if (mode === 'standalone') {
+      excelRow.getCell(REMP_EQUITY_COLS.indigenousM).value = r.indigenous[0];
+      excelRow.getCell(REMP_EQUITY_COLS.indigenousF).value = r.indigenous[1];
+      excelRow.getCell(REMP_EQUITY_COLS.migrantsM).value = r.migrants[0];
+      excelRow.getCell(REMP_EQUITY_COLS.migrantsF).value = r.migrants[1];
+      if (r.section === 'SECCION_A') {
+        excelRow.getCell(REMP_EQUITY_COLS.dmHtaPautaErc).value = r.dmHtaPautaErcCount ?? 0;
+      }
+    } else {
+      if (tplIndMCol && tplIndFCol) {
+        excelRow.getCell(tplIndMCol).value = r.indigenous[0];
+        excelRow.getCell(tplIndFCol).value = r.indigenous[1];
+      }
+      if (tplMigMCol && tplMigFCol) {
+        excelRow.getCell(tplMigMCol).value = r.migrants[0];
+        excelRow.getCell(tplMigFCol).value = r.migrants[1];
+      }
     }
     rowsWritten++;
   }
@@ -654,11 +745,12 @@ export async function buildRempCoordinateXlsxBuffer(
       }
     }
 
-    // Light grid borders across data region
+    // Light grid borders across data region (Cols A..AK + AL for Sección A)
     const thinBorder: Partial<ExcelJS.Border> = { style: 'thin', color: { argb: 'FFCBD5E1' } };
     for (const r of matrixResult.rows) {
       const rowObj = ws.getRow(r.excelRow);
-      for (let c = 1; c <= 33; c++) {
+      const maxCol = r.section === 'SECCION_A' ? REMP_EQUITY_COLS.dmHtaPautaErc : REMP_EQUITY_COLS.migrantsF;
+      for (let c = 1; c <= maxCol; c++) {
         rowObj.getCell(c).border = {
           top: thinBorder,
           bottom: thinBorder,
@@ -709,10 +801,17 @@ export async function buildRempCoordinateXlsxBuffer(
     { field: 'Fecha / Hora Emisión (UTC)', value: exportedAtIso },
     { field: 'ID de Operación Auditoría', value: params.operationId },
     { field: 'Huella de Integridad (SHA-256)', value: payloadFingerprint },
+    { field: 'Normativa Aplicada', value: 'Manual REM-P 2026 Versión 1.1 (DEIS MINSAL, págs. 76–90)' },
     { field: 'Resumen Fila 33 (RCV Alto + LDL<70 únicos)', value: matrixResult.auditHighlights.row33UniqueHighRiskLdlUnder70 },
-    { field: 'Resumen Fila 34 (AAS sin IAM/ACV + Nefro/EAP)', value: matrixResult.auditHighlights.row34UniqueAasNoIamAcvNephroOrPad },
-    { field: 'Resumen Fila 35 (Estatina sin IAM/ACV + Nefro/EAP)', value: matrixResult.auditHighlights.row35UniqueStatinNoIamAcvNephroOrPad },
+    { field: 'Resumen Fila 34 (Antiagregante Otras ECV sin IAM/ACV)', value: matrixResult.auditHighlights.row34UniqueAasNoIamAcvNephroOrPad },
+    { field: 'Resumen Fila 35 (Estatina Otras ECV sin IAM/ACV)', value: matrixResult.auditHighlights.row35UniqueStatinNoIamAcvNephroOrPad },
     { field: 'Resumen Fila 78 (HTA PA >= 160/100)', value: matrixResult.auditHighlights.row78HtaSevereBp160_100 },
+    { field: 'Excluidos por abandono (>11m 29d)', value: matrixResult.auditHighlights.abandonedOver11m29dCount },
+    { field: 'Excluidos DM1 (E10) de filas DM2', value: matrixResult.auditHighlights.dm1ExcludedFromDm2Count },
+    {
+      field: 'Consistencia DEIS (R.1–R.4)',
+      value: matrixResult.consistencyChecks.map((c) => `${c.ruleCode}: ${c.passed ? 'OK' : 'OBSERVACIÓN'} (${c.detail})`).join(' | '),
+    },
   ]);
 
   const rawBuffer = await wb.xlsx.writeBuffer();

@@ -26,7 +26,7 @@ import { ImportRowsInspector } from '../components/ImportRowsInspector';
 import {
   canImportCreatePatients,
   canImportReplaceCohort,
-  findPatientByNominalIdentity,
+  createNominalPatientIndex,
 } from '../../shared/importPolicy';
 import {
   detectEnfermeriaHeaders,
@@ -793,12 +793,19 @@ export function ImportsQualityView({
         duplicates: dupCount,
       };
     }
+    const seenGeneric = new Set<string>();
+    let genericDupCount = 0;
+    let genericValidCount = 0;
+    for (const r of mappedGenericRows) {
+      if (isGenericRowValid(r)) genericValidCount++;
+      const key = JSON.stringify(r);
+      if (seenGeneric.has(key)) genericDupCount++;
+      else seenGeneric.add(key);
+    }
     return {
       total: mappedGenericRows.length,
-      valid: mappedGenericRows.filter(isGenericRowValid).length,
-      duplicates: mappedGenericRows.filter(
-        (r, i) => mappedGenericRows.findIndex((x) => JSON.stringify(x) === JSON.stringify(r)) !== i
-      ).length,
+      valid: genericValidCount,
+      duplicates: genericDupCount,
     };
   }, [importType, parsedTarjeteroRows, parsedPieRows, parsedPodologiaRows, parsedEnfermeriaRows, mappedGenericRows]);
 
@@ -822,6 +829,8 @@ export function ImportsQualityView({
     return ENFERMERIA_CANONICAL_HEADERS.filter((h) => normHeaders.has(normalizeHeader(h))).length;
   }, [rawHeaders]);
 
+  const nominalPatientIndex = useMemo(() => createNominalPatientIndex(patients), [patients]);
+
   const nominalMatchPreview = useMemo(() => {
     const canCreate = canImportCreatePatients(importType);
     let matchedCount = 0;
@@ -843,25 +852,25 @@ export function ImportsQualityView({
     if (importType === 'Tarjetero Cardiovascular') {
       for (const r of parsedTarjeteroRows) {
         if (!r.valid) continue;
-        const hit = findPatientByNominalIdentity(patients, { rutBody: r.rutBody, fullName: r.fullName });
+        const hit = nominalPatientIndex.find({ rutBody: r.rutBody, fullName: r.fullName });
         recordMatch(Boolean(hit), r.rutMasked, r.fullName);
       }
     } else if (importType === 'Evaluación Pie Diabético') {
       for (const r of parsedPieRows) {
         if (!r.valid) continue;
-        const hit = findPatientByNominalIdentity(patients, { rutBody: r.rutBody, fullName: r.fullName });
+        const hit = nominalPatientIndex.find({ rutBody: r.rutBody, fullName: r.fullName });
         recordMatch(Boolean(hit), r.rutMasked, r.fullName);
       }
     } else if (importType === 'Procedimientos de Podología') {
       for (const r of parsedPodologiaRows) {
         if (!r.valid) continue;
-        const hit = findPatientByNominalIdentity(patients, { rutBody: r.rutBody, fullName: r.fullName });
+        const hit = nominalPatientIndex.find({ rutBody: r.rutBody, fullName: r.fullName });
         recordMatch(Boolean(hit), r.rutMasked, r.fullName);
       }
     } else if (importType === 'Procedimientos de Enfermería') {
       for (const r of parsedEnfermeriaRows) {
         if (!r.valid) continue;
-        const hit = findPatientByNominalIdentity(patients, { rutBody: r.rutBody, fullName: r.fullName });
+        const hit = nominalPatientIndex.find({ rutBody: r.rutBody, fullName: r.fullName });
         recordMatch(Boolean(hit), r.rutMasked, r.fullName);
       }
     } else {
@@ -871,7 +880,7 @@ export function ImportsQualityView({
         const targetRutBody = extractRutBody(targetRutRaw);
         const targetName = String(r.fullName || '').trim();
         if (!targetId && !targetRutBody && !targetName) continue;
-        const hit = findPatientByNominalIdentity(patients, {
+        const hit = nominalPatientIndex.find({
           id: targetId,
           rutBody: targetRutBody,
           fullName: targetName,
@@ -893,7 +902,7 @@ export function ImportsQualityView({
     parsedPodologiaRows,
     parsedEnfermeriaRows,
     mappedGenericRows,
-    patients,
+    nominalPatientIndex,
   ]);
 
   const handleExecuteImport = async () => {
@@ -1611,13 +1620,79 @@ export function ImportsQualityView({
                 <span className="text-slate-600 dark:text-slate-400">{rawHeaders.join(' · ')}</span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setStep(4)}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-xs transition-colors"
-              >
-                Continuar a Mapeo de Columnas
-              </button>
+              {(autoDetectedTarjetero || autoDetectedPie || autoDetectedPodologia || autoDetectedEnfermeria) &&
+                validationStats.valid > 0 && (
+                  <div className="p-3.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-emerald-950 dark:text-emerald-200">
+                          Modo Rápido — Planilla SISMAULE lista para importar directamente
+                        </div>
+                        <div className="text-[11px] text-emerald-900/80 dark:text-emerald-300 mt-0.5 font-mono tabular-nums">
+                          {validationStats.valid} filas válidas · {nominalMatchPreview.matchedCount} coincidentes
+                          {nominalMatchPreview.canCreate
+                            ? ` · ${nominalMatchPreview.unmatchedCount} nuevos pacientes`
+                            : ` · ${nominalMatchPreview.unmatchedCount} omitidos (no en Tarjetero)`}
+                          {validationStats.duplicates > 0 ? ` · ${validationStats.duplicates} repetidos` : ''}
+                        </div>
+                      </div>
+                      {canImportReplaceCohort(importType) && (
+                        <select
+                          aria-label="Estrategia de carga rápida"
+                          value={strategy}
+                          onChange={(e) =>
+                            setStrategy(
+                              e.target.value as
+                                | 'Conservar histórico y consolidar por paciente (Multi-Excel)'
+                                | 'Reemplazar población demostrativa actual'
+                            )
+                          }
+                          className="px-2.5 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-950 text-[11px]"
+                        >
+                          <option value="Conservar histórico y consolidar por paciente (Multi-Excel)">
+                            Conservar histórico y consolidar por paciente (Multi-Excel)
+                          </option>
+                          <option value="Reemplazar población demostrativa actual">
+                            Reemplazar población demostrativa actual
+                          </option>
+                        </select>
+                      )}
+                    </div>
+
+                    {importError && (
+                      <div className="text-[11px] text-rose-700 dark:text-rose-300 font-medium">{importError}</div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isExecuting}
+                        onClick={handleExecuteImport}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-medium shadow-xs transition-colors"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        {isExecuting ? 'Importando planilla...' : 'Ejecutar Importación Directa'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStep(4)}
+                        className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                      >
+                        Revisar paso a paso (Avanzado)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+              {!(autoDetectedTarjetero || autoDetectedPie || autoDetectedPodologia || autoDetectedEnfermeria) && (
+                <button
+                  type="button"
+                  onClick={() => setStep(4)}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-xs transition-colors"
+                >
+                  Continuar a Mapeo de Columnas
+                </button>
+              )}
             </div>
           )}
 
@@ -1856,7 +1931,7 @@ export function ImportsQualityView({
                             const targetRutBody = extractRutBody(targetRutRaw);
                             const targetName = String(r.fullName || '').trim();
                             const matched = Boolean(
-                              findPatientByNominalIdentity(patients, {
+                              nominalPatientIndex.find({
                                 id: targetId,
                                 rutBody: targetRutBody,
                                 fullName: targetName,

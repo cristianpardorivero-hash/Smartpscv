@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -14,12 +14,14 @@ import autoTable from 'jspdf-autotable';
 import {
   Activity,
   BarChart3,
+  BookOpen,
   CheckCircle2,
   Download,
   FileSpreadsheet,
   FileText,
   HeartPulse,
   Layers,
+  LayoutDashboard,
   Plus,
   Search,
   Sliders,
@@ -56,6 +58,8 @@ import {
   RoleDefinition,
 } from '../../shared/types';
 import { pscvApi } from '../api';
+import { generateRempMethodologyPdf } from '../utils/rempMethodologyPdf';
+import { RempDashboardView } from './RempDashboardView';
 import {
   ChartTooltip,
   ModuleHeader,
@@ -79,6 +83,26 @@ const CRITERION_VALUE_OPTIONS: Record<string, string[]> = {
   isMissedFollowUp: ['true', 'false'],
   renalGStage: ['G1', 'G2', 'G3a', 'G3b', 'G4', 'G5'],
   renalAStage: ['A1', 'A2', 'A3'],
+  heartsProtocol: ['true', 'false'],
+  severeBp160_100: ['true', 'false'],
+  hba1cGe9: ['true', 'false'],
+  ecgValidity: ['Vigente', 'Próximo a vencer', 'Vencido', 'Sin registro'],
+  hasHolter: ['true', 'false'],
+  footRiskCategory: ['Bajo', 'Moderado', 'Alto', 'Máximo', 'No evaluado'],
+  podologyValidity: ['Vigente', 'Próximo a vencer', 'Vencido', 'Sin registro'],
+  smoking: ['true', 'false'],
+  sedentary: ['true', 'false'],
+  nutritionalCategory: ['Bajo peso', 'Normal', 'Sobrepeso', 'Obesidad', 'Sin dato'],
+  waistRisk: ['true', 'false'],
+  recurrentHypoglycemia: ['true', 'false'],
+  palliativeCare: ['true', 'false'],
+  homeboundCare: ['true', 'false'],
+  indigenous: ['true', 'false'],
+  migrant: ['true', 'false'],
+  fonasaClass: ['A-B', 'C-D', 'A', 'B', 'C', 'D'],
+  attentionType: ['Ingreso', 'Control'],
+  dm1Flag: ['true', 'false'],
+  remExpiryRisk: ['true', 'false'],
 };
 
 const CANONICAL_MEDICATION_OPTIONS = [
@@ -140,7 +164,9 @@ export function IntelligenceModulesView({
   const [simTargetPct, setSimTargetPct] = useState(72);
 
   // REM STATE
-  const [remSeries, setRemSeries] = useState<'REM-P-OFICIAL' | 'REM-P-RESUMEN' | 'REM-A'>('REM-P-OFICIAL');
+  const [remSeries, setRemSeries] = useState<
+    'REM-P-DASHBOARD' | 'REM-P-OFICIAL' | 'REM-P-RESUMEN' | 'REM-A'
+  >('REM-P-OFICIAL');
   const [remYear, setRemYear] = useState(2026);
   const [remCutDate, setRemCutDate] = useState(cutDate);
   const [remSection, setRemSection] = useState<'ALL' | RempSectionId>('ALL');
@@ -153,9 +179,18 @@ export function IntelligenceModulesView({
   const [remStatusMsg, setRemStatusMsg] = useState<{ tone: 'success' | 'error' | 'info'; text: string } | null>(null);
   const [remDrilldown, setRemDrilldown] = useState<{ title: string; list: Patient[] } | null>(null);
 
+  useEffect(() => {
+    setRemCutDate(cutDate);
+    const parsedYear = Number(cutDate.slice(0, 4));
+    if (Number.isFinite(parsedYear) && parsedYear >= 2020) {
+      setRemYear(parsedYear);
+    }
+  }, [cutDate]);
+
   const activePatients = useMemo(() => patients.filter((p) => p.programStatus === 'Activo'), [patients]);
 
   const availableMedicationOptions = useMemo(() => {
+    if (mode !== 'cohortes') return CANONICAL_MEDICATION_OPTIONS;
     const seen = new Set<string>();
     const options: string[] = [];
     const pushOption = (raw: string) => {
@@ -181,7 +216,7 @@ export function IntelligenceModulesView({
     }
     detected.sort((a, b) => a.localeCompare(b, 'es')).forEach(pushOption);
     return options;
-  }, [activePatients]);
+  }, [mode, activePatients]);
 
   // 1. POBLACIONAL
   const populationStats = useMemo(() => {
@@ -200,19 +235,22 @@ export function IntelligenceModulesView({
     return { ageBuckets, ruralCount, multi2, multi3 };
   }, [mode, activePatients]);
 
-  // 4. REPORTES REM (hooks deben ejecutarse siempre antes de retornos condicionales)
+  // 4. REPORTES REM (cálculo perezoso: solo ejecuta la serie activa visible)
   const remRows = useMemo(
-    () => (mode === 'rem' ? computeREMP4Breakdown(patients) : []),
-    [mode, patients]
+    () => (mode === 'rem' && remSeries === 'REM-P-RESUMEN' ? computeREMP4Breakdown(patients) : []),
+    [mode, remSeries, patients]
   );
   const rempMatrix = useMemo(
-    () => (mode === 'rem' ? computeRempOfficialMatrix(patients, remCutDate, remProcedures) : null),
-    [mode, patients, remCutDate, remProcedures]
+    () =>
+      mode === 'rem' && (remSeries === 'REM-P-OFICIAL' || remSeries === 'REM-P-DASHBOARD')
+        ? computeRempOfficialMatrix(patients, remCutDate, remProcedures)
+        : null,
+    [mode, remSeries, patients, remCutDate, remProcedures]
   );
 
   const remARows = useMemo(
-    () => (mode === 'rem' ? computeRemASummary(patients, remCutDate) : []),
-    [mode, patients, remCutDate]
+    () => (mode === 'rem' && remSeries === 'REM-A' ? computeRemASummary(patients, remCutDate) : []),
+    [mode, remSeries, patients, remCutDate]
   );
 
   const filteredRemARows = useMemo(() => {
@@ -545,18 +583,44 @@ export function IntelligenceModulesView({
                         }}
                         className="flex-1 min-w-0 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
                       >
-                        <option value="diagnosis">Diagnóstico</option>
-                        <option value="medication">Fármaco activo</option>
-                        <option value="htaCompensated">HTA</option>
-                        <option value="dm2Compensated">DM2</option>
-                        <option value="ldlCompensated">LDL</option>
-                        <option value="cvRisk">Riesgo CV</option>
-                        <option value="ecicepStratum">Estrato ECICEP</option>
-                        <option value="renalGStage">Etapa Renal G</option>
-                        <option value="renalAStage">Etapa Renal A</option>
-                        <option value="rurality">Ruralidad</option>
-                        <option value="sex">Sexo</option>
-                        <option value="isMissedFollowUp">Inasistente</option>
+                        <optgroup label="Clínica y Terapia">
+                          <option value="diagnosis">Diagnóstico</option>
+                          <option value="medication">Fármaco activo</option>
+                          <option value="heartsProtocol">Protocolo HEARTS</option>
+                          <option value="htaCompensated">HTA</option>
+                          <option value="severeBp160_100">PA severa ≥160/100</option>
+                          <option value="dm2Compensated">DM2</option>
+                          <option value="hba1cGe9">HbA1c ≥9%</option>
+                          <option value="recurrentHypoglycemia">Hipoglicemia recurrente</option>
+                          <option value="dm1Flag">Diabetes Tipo 1 (E10)</option>
+                          <option value="ldlCompensated">LDL</option>
+                          <option value="cvRisk">Riesgo CV</option>
+                          <option value="ecicepStratum">Estrato ECICEP</option>
+                          <option value="renalGStage">Etapa Renal G</option>
+                          <option value="renalAStage">Etapa Renal A</option>
+                        </optgroup>
+                        <optgroup label="Tamizajes y Hábitos">
+                          <option value="ecgValidity">Vigencia ECG</option>
+                          <option value="hasHolter">Registro Holter PA</option>
+                          <option value="footRiskCategory">Riesgo Pie Diabético</option>
+                          <option value="podologyValidity">Vigencia Podología</option>
+                          <option value="smoking">Tabaquismo</option>
+                          <option value="sedentary">Sedentarismo</option>
+                          <option value="nutritionalCategory">Estado Nutricional</option>
+                          <option value="waistRisk">Cintura de Riesgo</option>
+                        </optgroup>
+                        <optgroup label="Equidad y Continuidad">
+                          <option value="rurality">Ruralidad</option>
+                          <option value="sex">Sexo</option>
+                          <option value="indigenous">Pueblo Indígena</option>
+                          <option value="migrant">Población Migrante</option>
+                          <option value="fonasaClass">Tramo FONASA</option>
+                          <option value="palliativeCare">Cuidados Paliativos</option>
+                          <option value="homeboundCare">Atención Domiciliaria</option>
+                          <option value="attentionType">Tipo de Atención</option>
+                          <option value="isMissedFollowUp">Inasistente</option>
+                          <option value="remExpiryRisk">Riesgo vencimiento REM (&gt;300d)</option>
+                        </optgroup>
                       </select>
 
                       {isMedication && newCriteria.length > 1 && (
@@ -1019,7 +1083,7 @@ export function IntelligenceModulesView({
   }
 
   // 4. REPORTES REM
-  if (!rempMatrix) return null;
+  if ((remSeries === 'REM-P-OFICIAL' || remSeries === 'REM-P-DASHBOARD') && !rempMatrix) return null;
 
   const fileToBase64 = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -1153,12 +1217,12 @@ export function IntelligenceModulesView({
   };
 
   const exportRemPdf = async () => {
-    const recordCount =
-      remSeries === 'REM-P-OFICIAL'
-        ? rempMatrix.rows.length
-        : remSeries === 'REM-A'
-        ? filteredRemARows.length
-        : remRows.length;
+    const isRempMatrixSeries = remSeries === 'REM-P-OFICIAL' || remSeries === 'REM-P-DASHBOARD';
+    const recordCount = isRempMatrixSeries
+      ? rempMatrix?.rows.length ?? 0
+      : remSeries === 'REM-A'
+      ? filteredRemARows.length
+      : remRows.length;
     try {
       await pscvApi.logExport({
         exportType: `PDF_${remSeries}`,
@@ -1176,18 +1240,18 @@ export function IntelligenceModulesView({
       return;
     }
 
-    const doc = new jsPDF({ orientation: remSeries === 'REM-P-OFICIAL' || remSeries === 'REM-A' ? 'landscape' : 'portrait' });
+    const doc = new jsPDF({ orientation: isRempMatrixSeries || remSeries === 'REM-A' ? 'landscape' : 'portrait' });
     doc.setFontSize(12);
     doc.text(`PSCV Intelligence PRO — Reporte ${remSeries} (Corte ${remCutDate})`, 14, 15);
     doc.setFontSize(8.5);
     doc.text(
       remSeries === 'REM-A'
         ? `Prestaciones y atenciones consolidadas de las 4 importaciones SISMAULE (ventana <= 365d al ${remCutDate})`
-        : `Población activa evaluada: ${rempMatrix.activePatientsEvaluated} · Motor compatible con actualizarREMPBatch23 (filas 12–96 / cols C–AG)`,
+        : `Población activa evaluada: ${rempMatrix?.activePatientsEvaluated ?? activePatients.length} · Motor compatible con actualizarREMPBatch23 (filas 12–96 / cols C–AG)`,
       14,
       21
     );
-    if (remSeries === 'REM-P-OFICIAL') {
+    if (isRempMatrixSeries && rempMatrix) {
       autoTable(doc, {
         startY: 26,
         head: [['Fila', 'Glosa REM-P', 'Total (C)', 'H (D)', 'M (E)', 'Criterio aplicado']],
@@ -1240,6 +1304,31 @@ export function IntelligenceModulesView({
     doc.save(`reporte_${remSeries}_${remCutDate}.pdf`);
   };
 
+  const exportRemMethodologyPdf = async () => {
+    const matrixForDoc =
+      rempMatrix ?? computeRempOfficialMatrix(patients, remCutDate, remProcedures);
+    if (roleDef.canExportNominal) {
+      try {
+        await pscvApi.logExport({
+          exportType: 'PDF_REMP_BASES_CALCULO',
+          recordCount: matrixForDoc.rows.length,
+          moduleName: 'Reportes REM',
+        });
+      } catch {
+        // Documento metodológico sin datos nominales: no bloquear si el rol no audita exportación nominal
+      }
+    }
+    generateRempMethodologyPdf({
+      matrix: matrixForDoc,
+      cutDate: remCutDate,
+      remYear,
+    });
+    setRemStatusMsg({
+      tone: 'success',
+      text: `PDF metodológico de Bases de Cálculo REM-P4 (Manual 2026 v1.1 · corte ${remCutDate}) descargado correctamente.`,
+    });
+  };
+
   const renderSummaryCellButton = (row: REMRow, label: string, list: Patient[]) => (
     <button
       type="button"
@@ -1290,19 +1379,40 @@ export function IntelligenceModulesView({
         description="Coordenadas oficiales Filas 12–96 · Cols C–AG · Haga clic en cualquier celda para ver su nómina de respaldo o inyecte en su plantilla REMP.xlsx"
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {canGenerateRemp && remSeries === 'REM-P-OFICIAL' && (
+            <button
+              type="button"
+              onClick={() =>
+                setRemSeries((prev) => (prev === 'REM-P-DASHBOARD' ? 'REM-P-OFICIAL' : 'REM-P-DASHBOARD'))
+              }
+              className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                remSeries === 'REM-P-DASHBOARD'
+                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90'
+                  : 'bg-indigo-600 text-white hover:bg-indigo-700'
+              }`}
+            >
+              {remSeries === 'REM-P-DASHBOARD' ? (
+                <>
+                  <Table2 className="w-3.5 h-3.5" /> Ver Matriz REM-P (12–96)
+                </>
+              ) : (
+                <>
+                  <LayoutDashboard className="w-3.5 h-3.5" /> Dashboard REM-P
+                </>
+              )}
+            </button>
+            {canGenerateRemp && (remSeries === 'REM-P-OFICIAL' || remSeries === 'REM-P-DASHBOARD') && (
               <>
                 <button
                   type="button"
                   disabled={remBusy}
                   onClick={handleExportRempStandalone}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 shadow-xs transition-colors"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-lg border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5" /> Descargar REMP (.xlsx 12–96)
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" /> Descargar REMP (.xlsx)
                 </button>
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 bg-indigo-50/70 dark:bg-indigo-950/30 hover:bg-indigo-100 dark:hover:bg-indigo-950/60 cursor-pointer transition-colors">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Rellenar mi Plantilla REMP.xlsx</span>
+                <label className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-lg border border-slate-200/90 dark:border-slate-700 text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition-colors whitespace-nowrap shrink-0">
+                  <Upload className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <span>Rellenar Plantilla REMP.xlsx</span>
                   <input
                     type="file"
                     accept=".xlsx"
@@ -1313,20 +1423,28 @@ export function IntelligenceModulesView({
                 </label>
               </>
             )}
-            {roleDef.canExportNominal && remSeries !== 'REM-P-OFICIAL' && (
+            {roleDef.canExportNominal && remSeries !== 'REM-P-OFICIAL' && remSeries !== 'REM-P-DASHBOARD' && (
               <button
                 type="button"
                 onClick={exportRemExcelSummary}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-lg border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" /> Excel Resumen
               </button>
             )}
+            <button
+              type="button"
+              onClick={exportRemMethodologyPdf}
+              title="Descargar documento técnico PDF con las bases de cálculo fila por fila del REM-P4 según los documentos SISMAULE importados"
+              className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-lg border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+            >
+              <BookOpen className="w-3.5 h-3.5" /> Bases de Cálculo (PDF)
+            </button>
             {roleDef.canExportNominal && (
               <button
                 type="button"
                 onClick={exportRemPdf}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-lg border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 <FileText className="w-3.5 h-3.5" /> PDF
               </button>
@@ -1341,7 +1459,9 @@ export function IntelligenceModulesView({
                     cutDate: remCutDate,
                     series: remSeries === 'REM-A' ? 'REM-A' : 'REM-P',
                     status: 'Validado',
-                    notes: `Corte REM-P validado (${rempMatrix.activePatientsEvaluated} activos · F33=${rempMatrix.auditHighlights.row33UniqueHighRiskLdlUnder70}, F78=${rempMatrix.auditHighlights.row78HtaSevereBp160_100})`,
+                    notes: rempMatrix
+                      ? `Corte REM-P validado (${rempMatrix.activePatientsEvaluated} activos · F33=${rempMatrix.auditHighlights.row33UniqueHighRiskLdlUnder70}, F78=${rempMatrix.auditHighlights.row78HtaSevereBp160_100})`
+                      : `Corte ${remSeries} validado (${activePatients.length} activos al ${remCutDate})`,
                   });
                   onRemSnapshotCreated(res.snapshot);
                   setRemStatusMsg({
@@ -1349,7 +1469,7 @@ export function IntelligenceModulesView({
                     text: `Corte ${res.snapshot.series} al ${remCutDate} guardado en historial.`,
                   });
                 }}
-                className="px-3 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="h-8 px-3 text-xs font-medium rounded-lg border border-slate-200/90 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
               >
                 Guardar Corte Validado
               </button>
@@ -1358,7 +1478,7 @@ export function IntelligenceModulesView({
         }
       />
 
-      {remSeries === 'REM-P-OFICIAL' && (
+      {remSeries === 'REM-P-OFICIAL' && rempMatrix && (
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           <SummaryStatCard
             label="F12 · Personas PSCV"
@@ -1377,14 +1497,14 @@ export function IntelligenceModulesView({
           <SummaryStatCard
             label="F34 · Antiagregantes"
             value={rempMatrix.auditHighlights.row34UniqueAasNoIamAcvNephroOrPad}
-            subtext="ECV sin IAM/ACV"
+            subtext="Otras ECV sin IAM/ACV"
             tone="sky"
             icon={<Activity className="w-4 h-4" />}
           />
           <SummaryStatCard
             label="F35 · ECV Estatina"
             value={rempMatrix.auditHighlights.row35UniqueStatinNoIamAcvNephroOrPad}
-            subtext="ECV sin IAM/ACV"
+            subtext="Otras ECV sin IAM/ACV"
             tone="amber"
             icon={<HeartPulse className="w-4 h-4" />}
           />
@@ -1418,11 +1538,29 @@ export function IntelligenceModulesView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedTabs
           value={remSeries}
-          onChange={(v) => setRemSeries(v as 'REM-P-OFICIAL' | 'REM-P-RESUMEN' | 'REM-A')}
+          onChange={(v) =>
+            setRemSeries(v as 'REM-P-DASHBOARD' | 'REM-P-OFICIAL' | 'REM-P-RESUMEN' | 'REM-A')
+          }
           items={[
-            { id: 'REM-P-OFICIAL', label: 'REM-P Matriz Oficial (12–96)', count: rempMatrix.rows.length },
-            { id: 'REM-P-RESUMEN', label: 'REM-P4 Resumen 15–64 / 65+', count: remRows.length },
-            { id: 'REM-A', label: 'REM Serie A (Prestaciones)', count: remARows.length },
+            {
+              id: 'REM-P-OFICIAL',
+              label: 'REM-P Matriz Oficial (12–96)',
+              count: remSeries === 'REM-P-OFICIAL' ? rempMatrix?.rows.length : undefined,
+            },
+            {
+              id: 'REM-P-DASHBOARD',
+              label: 'Dashboard REM-P',
+            },
+            {
+              id: 'REM-P-RESUMEN',
+              label: 'REM-P4 Resumen 15–64 / 65+',
+              count: remSeries === 'REM-P-RESUMEN' ? remRows.length : undefined,
+            },
+            {
+              id: 'REM-A',
+              label: 'REM Serie A (Prestaciones)',
+              count: remSeries === 'REM-A' ? remARows.length : undefined,
+            },
           ]}
         />
 
@@ -1443,7 +1581,7 @@ export function IntelligenceModulesView({
               className="bg-transparent font-mono focus:outline-none"
             />
           </div>
-          {remSeries === 'REM-P-OFICIAL' && (
+          {remSeries === 'REM-P-OFICIAL' && rempMatrix && (
             <>
               <select
                 value={remSection}
@@ -1480,7 +1618,13 @@ export function IntelligenceModulesView({
 
               <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-900 cursor-pointer text-slate-700 dark:text-slate-300">
                 <Upload className="w-3.5 h-3.5" />
-                <span>{remProceduresFile ? `PROCEDIMIENTOS: ${remProcedures.length}` : 'PROCEDIMIENTOS (F65–67)'}</span>
+                <span>
+                  {remProceduresFile
+                    ? `PROCEDIMIENTOS: ${remProcedures.length}`
+                    : rempMatrix.autoProceduresFromEnfermeriaCount > 0
+                    ? `Enfermería F65–67: ${rempMatrix.autoProceduresFromEnfermeriaCount} auto`
+                    : 'PROCEDIMIENTOS (F65–67)'}
+                </span>
                 <input type="file" accept=".xlsx,.csv" onChange={handleUploadProceduresSheet} className="hidden" />
               </label>
             </>
@@ -1514,8 +1658,80 @@ export function IntelligenceModulesView({
         </div>
       </div>
 
-      {remSeries === 'REM-P-OFICIAL' ? (
+      {remSeries === 'REM-P-DASHBOARD' && rempMatrix ? (
+        <RempDashboardView
+          matrix={rempMatrix}
+          cutDate={remCutDate}
+          remYear={remYear}
+          canExportXlsx={canGenerateRemp}
+          busy={remBusy}
+          onOpenDrilldown={(title, list) => setRemDrilldown({ title, list })}
+          onOpenMatrixSection={(sec, query) => {
+            setRemSection(sec);
+            setRemSearch(query ?? '');
+            setRemSeries('REM-P-OFICIAL');
+          }}
+          onExportXlsx={handleExportRempStandalone}
+          onExportMethodologyPdf={exportRemMethodologyPdf}
+        />
+      ) : remSeries === 'REM-P-OFICIAL' && rempMatrix ? (
         <>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 text-xs">
+            <Surface className="p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  Reglas de Consistencia DEIS (Manual REM-P 2026 v1.1)
+                </span>
+                <span
+                  className={`font-mono text-[10px] px-2 py-0.5 rounded font-semibold ${
+                    rempMatrix.consistencyChecks.every((c) => c.passed)
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                  }`}
+                >
+                  {rempMatrix.consistencyChecks.filter((c) => c.passed).length}/{rempMatrix.consistencyChecks.length} OK
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {rempMatrix.consistencyChecks.map((chk) => (
+                  <div
+                    key={chk.id}
+                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] ${
+                      chk.passed
+                        ? 'border-emerald-200/80 dark:border-emerald-900/50 bg-emerald-50/40 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-200'
+                        : 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
+                    }`}
+                    title={chk.detail}
+                  >
+                    <div className="font-semibold flex items-center justify-between gap-1">
+                      <span>{chk.ruleCode}</span>
+                      <span className="font-mono text-[10px]">{chk.passed ? 'OK' : 'REVISAR'}</span>
+                    </div>
+                    <div className="text-[10px] opacity-85 truncate">{chk.detail}</div>
+                  </div>
+                ))}
+              </div>
+            </Surface>
+
+            <Surface className="p-3 space-y-1.5">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                Auditoría Normativa 2026 ({rempMatrix.warnings.length} aviso{rempMatrix.warnings.length === 1 ? '' : 's'})
+              </div>
+              {rempMatrix.warnings.length === 0 ? (
+                <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                  Sin observaciones normativas ni exclusiones de abandono o DM1 al corte {remCutDate}.
+                </div>
+              ) : (
+                <ul className="space-y-1 text-[11px] text-slate-700 dark:text-slate-300 max-h-24 overflow-y-auto pr-1">
+                  {rempMatrix.warnings.map((w, idx) => (
+                    <li key={idx} className="leading-snug">
+                      • {w}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Surface>
+          </div>
 
           <Surface className="overflow-x-auto">
             <table className="w-full text-xs text-left border-collapse">
@@ -1533,6 +1749,12 @@ export function IntelligenceModulesView({
                   <th colSpan={3} className="py-1.5 px-2 text-center border-r border-slate-200 dark:border-slate-800 bg-rose-50/70 dark:bg-rose-950/30 text-rose-900 dark:text-rose-200">
                     TOTAL (Cols C–E)
                   </th>
+                  <th colSpan={2} className="py-1.5 px-1.5 text-center border-r border-slate-200 dark:border-slate-800 bg-sky-50/70 dark:bg-sky-950/30 text-sky-900 dark:text-sky-200 whitespace-nowrap">
+                    P. Originarios
+                  </th>
+                  <th colSpan={2} className="py-1.5 px-1.5 text-center border-r border-slate-200 dark:border-slate-800 bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 whitespace-nowrap">
+                    Migrantes
+                  </th>
                   {remMatrixExpanded &&
                     REMP_AGE_RANGES.map((band) => (
                       <th
@@ -1548,6 +1770,10 @@ export function IntelligenceModulesView({
                   <th className="py-1 px-1.5 text-center font-mono bg-rose-50/40 dark:bg-rose-950/20 whitespace-nowrap">Ambos (C)</th>
                   <th className="py-1 px-1.5 text-center font-mono whitespace-nowrap">H (D)</th>
                   <th className="py-1 px-1.5 text-center font-mono border-r border-slate-200 dark:border-slate-800 whitespace-nowrap">M (E)</th>
+                  <th className="py-1 px-1 text-center font-mono text-[10px] bg-sky-50/30 dark:bg-sky-950/15">H</th>
+                  <th className="py-1 px-1 text-center font-mono text-[10px] bg-sky-50/30 dark:bg-sky-950/15 border-r border-slate-200 dark:border-slate-800">M</th>
+                  <th className="py-1 px-1 text-center font-mono text-[10px] bg-indigo-50/30 dark:bg-indigo-950/15">H</th>
+                  <th className="py-1 px-1 text-center font-mono text-[10px] bg-indigo-50/30 dark:bg-indigo-950/15 border-r border-slate-200 dark:border-slate-800">M</th>
                   {remMatrixExpanded &&
                     REMP_AGE_RANGES.map((band) => (
                       <React.Fragment key={`${band.key}-sex`}>
@@ -1559,7 +1785,7 @@ export function IntelligenceModulesView({
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {(() => {
-                  const totalColSpan = 6 + (remMatrixExpanded ? REMP_AGE_RANGES.length * 2 : 0);
+                  const totalColSpan = 10 + (remMatrixExpanded ? REMP_AGE_RANGES.length * 2 : 0);
                   const elements: React.ReactNode[] = [];
                   let prevSection: string | null = null;
 
@@ -1609,7 +1835,7 @@ export function IntelligenceModulesView({
 
                     elements.push(
                       <tr
-                        key={r.excelRow}
+                        key={r.code}
                         className={
                           isTotalRow
                             ? 'bg-rose-50/50 dark:bg-rose-950/20 font-semibold'
@@ -1619,7 +1845,7 @@ export function IntelligenceModulesView({
                         }
                       >
                         <td className="py-1.5 px-2 font-mono text-[11px] font-semibold text-slate-500 dark:text-slate-400 text-center sticky left-0 z-10 bg-white dark:bg-slate-950 border-r border-slate-200 dark:border-slate-800 whitespace-nowrap">
-                          {r.excelRow}
+                          {r.isSupplemental2026Row ? '73b' : r.excelRow}
                         </td>
                         {r.groupLabel ? (
                           !sameGroupAsPrev ? (
@@ -1636,7 +1862,7 @@ export function IntelligenceModulesView({
                           </td>
                         )}
                         <td className="py-1.5 px-2.5 border-r border-slate-200 dark:border-slate-800">
-                          <div className="font-medium text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                          <div className="font-medium text-slate-900 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
                             <span>{r.label}</span>
                             {r.deduplicatedByPerson && (
                               <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-200 font-mono">
@@ -1646,6 +1872,11 @@ export function IntelligenceModulesView({
                             {r.sourceKind === 'PROCEDIMIENTOS' && (
                               <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-mono">
                                 PROC
+                              </span>
+                            )}
+                            {r.isSupplemental2026Row && (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 font-mono">
+                                2026
                               </span>
                             )}
                           </div>
@@ -1660,12 +1891,24 @@ export function IntelligenceModulesView({
                         <td className="py-1 px-1 text-center border-r border-slate-200 dark:border-slate-800">
                           {renderMatrixCell(r, 'Mujeres (Col E)', r.totals[2], r.femalePatients)}
                         </td>
+                        <td className="py-1 px-0.5 text-center bg-sky-50/20 dark:bg-sky-950/10">
+                          {renderMatrixCell(r, 'Pueblos Originarios Hombres', r.indigenous[0], r.indigenousPatients[0])}
+                        </td>
+                        <td className="py-1 px-0.5 text-center bg-sky-50/20 dark:bg-sky-950/10 border-r border-slate-200 dark:border-slate-800">
+                          {renderMatrixCell(r, 'Pueblos Originarios Mujeres', r.indigenous[1], r.indigenousPatients[1])}
+                        </td>
+                        <td className="py-1 px-0.5 text-center bg-indigo-50/20 dark:bg-indigo-950/10">
+                          {renderMatrixCell(r, 'Migrantes Hombres', r.migrants[0], r.migrantsPatients[0])}
+                        </td>
+                        <td className="py-1 px-0.5 text-center bg-indigo-50/20 dark:bg-indigo-950/10 border-r border-slate-200 dark:border-slate-800">
+                          {renderMatrixCell(r, 'Migrantes Mujeres', r.migrants[1], r.migrantsPatients[1])}
+                        </td>
                         {remMatrixExpanded &&
                           REMP_AGE_RANGES.map((band, bandIdx) => {
                             const idxM = bandIdx * 2;
                             const idxF = bandIdx * 2 + 1;
                             return (
-                              <React.Fragment key={`${r.excelRow}-${band.key}`}>
+                              <React.Fragment key={`${r.code}-${band.key}`}>
                                 <td className="py-1 px-0.5 text-center">
                                   {renderMatrixCell(
                                     r,

@@ -22,6 +22,7 @@ import {
   Unplug,
   User,
   UserCheck,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { simulateRuleEvaluation } from '../../shared/rulesEngine';
@@ -122,6 +123,28 @@ export function GovernanceAdminView({
   const [pwdTargetUser, setPwdTargetUser] = useState<UserAccount | null>(null);
   const [pwdValue, setPwdValue] = useState('');
   const [pwdSaving, setPwdSaving] = useState(false);
+  const [showCreateUserModal, setShowCreateUserModal] = useState(false);
+  const [createUserSaving, setCreateUserSaving] = useState(false);
+  const [createUserError, setCreateUserError] = useState<string | null>(null);
+  const [newUserForm, setNewUserForm] = useState<{
+    fullName: string;
+    email: string;
+    roleCode: RoleCode;
+    institutionId: string;
+    sectorId: string;
+    password: string;
+    confirmPassword: string;
+    isActive: boolean;
+  }>({
+    fullName: '',
+    email: '',
+    roleCode: 'MEDICO',
+    institutionId: institutions[0]?.id ?? '',
+    sectorId: '',
+    password: '',
+    confirmPassword: '',
+    isActive: true,
+  });
   const [privacyTab, setPrivacyTab] = useState<'politica' | 'arcop' | 'incidentes' | 'rat_eipd'>('politica');
   const [ruleSearch, setRuleSearch] = useState('');
   const [auditSearch, setAuditSearch] = useState('');
@@ -901,12 +924,53 @@ export function GovernanceAdminView({
     const mfaUsersCount = users.filter((u) => u.mfaEnabled).length;
     const suspendedUsersCount = users.filter((u) => !u.isActive).length;
 
+    const availableRoles = Object.values(rolesCatalog);
+    const selectedRolePreview = rolesCatalog[newUserForm.roleCode] ?? availableRoles[0];
+    const sectorsForSelectedInstitution = sectors.filter(
+      (s) => s.institutionId === (newUserForm.institutionId || institutions[0]?.id)
+    );
+
+    const openCreateUserModal = () => {
+      setGovError(null);
+      setGovFeedback(null);
+      setCreateUserError(null);
+      setNewUserForm({
+        fullName: '',
+        email: '',
+        roleCode: 'MEDICO',
+        institutionId: institutions[0]?.id ?? '',
+        sectorId: '',
+        password: '',
+        confirmPassword: '',
+        isActive: true,
+      });
+      setShowCreateUserModal(true);
+    };
+
+    const closeCreateUserModal = () => {
+      setShowCreateUserModal(false);
+      setCreateUserError(null);
+      setNewUserForm((prev) => ({ ...prev, password: '', confirmPassword: '' }));
+    };
+
     return (
       <div className="space-y-4">
         <ModuleHeader
           icon={<Users className="w-5 h-5" />}
           title="Usuarios, Roles y Matriz de Permisos (RBAC)"
           description="Mínimo privilegio conforme a Leyes 19.628, 21.719 y 20.584 · Personal administrativo restringido a funciones operativas"
+          actions={
+            roleDef.canManageUsers && (
+              <button
+                type="button"
+                onClick={openCreateUserModal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 shadow-xs transition-colors whitespace-nowrap shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                Crear usuario
+              </button>
+            )
+          }
         />
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1147,6 +1211,274 @@ export function GovernanceAdminView({
               </div>
             </form>
           )}
+        </ModalDialog>
+
+        <ModalDialog
+          open={showCreateUserModal}
+          onClose={closeCreateUserModal}
+          title="Crear Nuevo Usuario Institucional"
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setCreateUserError(null);
+
+              const trimmedName = newUserForm.fullName.trim();
+              const trimmedEmail = newUserForm.email.trim().toLowerCase();
+              const targetInstitutionId = newUserForm.institutionId || institutions[0]?.id || '';
+
+              if (trimmedName.length < 3) {
+                setCreateUserError('Ingrese el nombre completo (al menos 3 caracteres).');
+                return;
+              }
+              if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+                setCreateUserError('Ingrese un correo electrónico institucional válido.');
+                return;
+              }
+              if (!targetInstitutionId) {
+                setCreateUserError('Seleccione un establecimiento válido.');
+                return;
+              }
+              if (newUserForm.password.length < 8) {
+                setCreateUserError('La contraseña debe tener al menos 8 caracteres.');
+                return;
+              }
+              if (
+                !/[A-Z]/.test(newUserForm.password) ||
+                !/[a-z]/.test(newUserForm.password) ||
+                !/[0-9]/.test(newUserForm.password)
+              ) {
+                setCreateUserError(
+                  'La contraseña debe incluir al menos una letra mayúscula, una minúscula y un número.'
+                );
+                return;
+              }
+              if (newUserForm.password !== newUserForm.confirmPassword) {
+                setCreateUserError('Las contraseñas ingresadas no coinciden.');
+                return;
+              }
+
+              setCreateUserSaving(true);
+              try {
+                const res = await pscvApi.createUser({
+                  fullName: trimmedName,
+                  email: trimmedEmail,
+                  roleCode: newUserForm.roleCode,
+                  institutionId: targetInstitutionId,
+                  sectorId: newUserForm.sectorId || null,
+                  password: newUserForm.password,
+                  isActive: newUserForm.isActive,
+                });
+                onUserUpdated?.(res.user);
+                setGovFeedback(
+                  `Cuenta creada para ${res.user.fullName} (${rolesCatalog[res.user.roleCode]?.name ?? res.user.roleCode}).`
+                );
+                closeCreateUserModal();
+              } catch (err: unknown) {
+                setCreateUserError(
+                  err instanceof Error ? err.message : 'No fue posible crear la cuenta de usuario.'
+                );
+              } finally {
+                setCreateUserSaving(false);
+              }
+            }}
+            className="space-y-3 text-xs"
+          >
+            {createUserError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300">
+                {createUserError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="font-medium text-slate-700 dark:text-slate-200">Nombre completo *</span>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={120}
+                  value={newUserForm.fullName}
+                  onChange={(e) => setNewUserForm((prev) => ({ ...prev, fullName: e.target.value }))}
+                  placeholder="Ej. Dra. Marcela Rojas"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-medium text-slate-700 dark:text-slate-200">Correo institucional *</span>
+                <input
+                  type="email"
+                  required
+                  maxLength={160}
+                  value={newUserForm.email}
+                  onChange={(e) => setNewUserForm((prev) => ({ ...prev, email: e.target.value }))}
+                  placeholder="usuario@establecimiento.cl"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-mono"
+                />
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="font-medium text-slate-700 dark:text-slate-200">Rol / Perfil RBAC *</span>
+              <select
+                value={newUserForm.roleCode}
+                onChange={(e) =>
+                  setNewUserForm((prev) => ({ ...prev, roleCode: e.target.value as RoleCode }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+              >
+                {availableRoles.map((r) => (
+                  <option key={r.code} value={r.code}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {selectedRolePreview && (
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-1.5">
+                <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                  {selectedRolePreview.description}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-700/70 text-[11px]">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Clínico:{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      {selectedRolePreview.canViewClinicalDetail ? 'Sí' : 'Restringido'}
+                    </strong>
+                  </span>
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Editar:{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      {selectedRolePreview.canEditClinical ? 'Sí' : 'No'}
+                    </strong>
+                  </span>
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Citas:{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      {selectedRolePreview.canManageAppointments ? 'Sí' : 'No'}
+                    </strong>
+                  </span>
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Exportar:{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      {selectedRolePreview.canExportNominal ? 'Sí' : 'No'}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="font-medium text-slate-700 dark:text-slate-200">Establecimiento *</span>
+                <select
+                  value={newUserForm.institutionId || institutions[0]?.id || ''}
+                  onChange={(e) =>
+                    setNewUserForm((prev) => ({
+                      ...prev,
+                      institutionId: e.target.value,
+                      sectorId: '',
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                >
+                  {institutions.map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-medium text-slate-700 dark:text-slate-200">
+                  Sector territorial (opcional)
+                </span>
+                <select
+                  value={newUserForm.sectorId}
+                  onChange={(e) => setNewUserForm((prev) => ({ ...prev, sectorId: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                >
+                  <option value="">Todos los sectores del establecimiento</option>
+                  {sectorsForSelectedInstitution.map((sec) => (
+                    <option key={sec.id} value={sec.id}>
+                      {sec.name} ({sec.rurality})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="font-medium text-slate-700 dark:text-slate-200">Contraseña inicial *</span>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={newUserForm.password}
+                  onChange={(e) => setNewUserForm((prev) => ({ ...prev, password: e.target.value }))}
+                  placeholder="••••••••••••"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-medium text-slate-700 dark:text-slate-200">Confirmar contraseña *</span>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={newUserForm.confirmPassword}
+                  onChange={(e) =>
+                    setNewUserForm((prev) => ({ ...prev, confirmPassword: e.target.value }))
+                  }
+                  placeholder="••••••••••••"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                />
+              </label>
+            </div>
+
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Política de contraseña: mínimo 8 caracteres con al menos una mayúscula, una minúscula y un número. El usuario podrá activar 2FA TOTP al iniciar sesión.
+            </p>
+
+            <label className="flex items-center gap-2 pt-1 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={newUserForm.isActive}
+                onChange={(e) => setNewUserForm((prev) => ({ ...prev, isActive: e.target.checked }))}
+                className="rounded border-slate-300 dark:border-slate-600"
+              />
+              <span className="text-slate-700 dark:text-slate-200 font-medium">
+                Habilitar cuenta activa inmediatamente
+              </span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={closeCreateUserModal}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={createUserSaving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white font-medium hover:bg-indigo-700 disabled:opacity-50 shadow-xs transition-colors"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                {createUserSaving ? 'Creando...' : 'Crear usuario'}
+              </button>
+            </div>
+          </form>
         </ModalDialog>
       </div>
     );

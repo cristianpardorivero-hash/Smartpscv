@@ -22,9 +22,11 @@ import {
 } from 'lucide-react';
 import {
   computeExamValidity,
+  computeNonHdlCholesterol,
   evaluateNutritionalStatus,
   getIndividualClinicalTargets,
   getLatestLab,
+  isPatientType1Diabetes,
 } from '../../shared/rulesEngine';
 import {
   AnalyteType,
@@ -69,6 +71,7 @@ const ANALYTE_DEFAULT_UNITS: Record<string, string> = {
   HbA1c: '%',
   Glicemia: 'mg/dL',
   LDL: 'mg/dL',
+  NoHDL: 'mg/dL',
   ColesterolTotal: 'mg/dL',
   HDL: 'mg/dL',
   Trigliceridos: 'mg/dL',
@@ -600,6 +603,9 @@ export function PatientRecordView({
                   tone={patient.programStatus === 'Activo' ? 'success' : 'neutral'}
                   label={`Programa ${patient.program} · ${patient.programStatus}`}
                 />
+                {canViewClinical && isPatientType1Diabetes(patient) && (
+                  <StatusIndicator tone="info" label="DM1 (CIE-10 E10)" />
+                )}
                 {canViewClinical && patient.palliativeCare && (
                   <StatusIndicator tone="info" label="Cuidados Paliativos (ECICEP adaptado)" />
                 )}
@@ -808,6 +814,20 @@ export function PatientRecordView({
                     ? 'warning'
                     : 'neutral'
                 )}
+                {(() => {
+                  const nonHdl = computeNonHdlCholesterol(patient);
+                  if (nonHdl.value === null) return null;
+                  return renderVariableCard(
+                    'Colesterol No-HDL (CT − HDL)',
+                    `${nonHdl.value} mg/dL`,
+                    nonHdl.sampledAt,
+                    'Cálculo automático CT − HDL',
+                    `<${nonHdl.target} mg/dL`,
+                    'Meta lipídica secundaria OT PSCV (LDL + 30 mg/dL)',
+                    nonHdl.status,
+                    nonHdl.status === 'Dentro de meta' ? 'success' : 'warning'
+                  );
+                })()}
                 {renderVariableCard(
                   'VFGe (CKD-EPI 2021)',
                   latestVfge?.valueNumeric ? `${latestVfge.valueNumeric} mL/min/1.73m²` : 'Sin dato',
@@ -870,6 +890,8 @@ export function PatientRecordView({
                   const habitsList = [
                     patient.smoking ? 'Tabaquismo' : null,
                     patient.sedentary ? 'Sedentarismo' : null,
+                    patient.diabeticEducationLastAt ? `Autocuidado DM ${patient.diabeticEducationLastAt}` : null,
+                    patient.visualTestLastAt ? `Test Visual ${patient.visualTestLastAt}` : null,
                   ].filter(Boolean);
                   const ecgLabel = patient.ecgLastAt ? `ECG ${patient.ecgLastAt}` : 'Sin ECG registrado';
                   const holterLabel = patient.holterLastAt ? `Holter ${patient.holterLastAt}` : null;
@@ -878,7 +900,7 @@ export function PatientRecordView({
                     holterLabel ? `${ecgLabel} · ${holterLabel}` : ecgLabel,
                     patient.ecgLastAt || patient.holterLastAt || undefined,
                     habitsList.length > 0
-                      ? `Factores: ${habitsList.join(' · ')}`
+                      ? habitsList.join(' · ')
                       : holterLabel
                       ? 'Tarjetero + Enfermería 38320 (ECG y Holter)'
                       : 'Tarjetero + Enfermería 38320',

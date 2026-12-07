@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  auditPatientDataQuality,
+  classifyPatientCvStatus,
   CLINICAL_RULES_SEED,
   computeCareProgramming,
   computeCkdEpi2021,
@@ -7,6 +9,7 @@ import {
   computeExamValidity,
   computeHistoricalCompensationSeries,
   computeKdigoMatrix,
+  computeNonHdlCholesterol,
   computePriorityResolutionMetrics,
   computeRemASummary,
   computeREMP4Breakdown,
@@ -18,7 +21,10 @@ import {
   evaluateRenalStatus,
   evaluateTargetStatus,
   generatePatientNeeds,
+  getExpectedControlIntervalDays,
   getIndividualClinicalTargets,
+  getNonHdlTarget,
+  isPatientType1Diabetes,
   normalizeClinicalRules,
   recalculateCVRisk,
   recomputePatientClinicalState,
@@ -39,7 +45,7 @@ describe('PSCV Intelligence PRO — Motor Central de Reglas y Estadísticas', ()
     expect(licanten.length).toBe(14);
   });
 
-  it('calcula metas clínicas individualizadas y evalúa resultados de laboratorio por paciente', () => {
+  it('calcula metas clínicas individualizadas (OT PSCV 2017: LDL Alto <70, Mod <100, Bajo <130) y evalúa laboratorio', () => {
     const patYoung = structuredClone(seed.patients[0]);
     patYoung.age = 62;
     patYoung.cvRisk.recordedRisk = 'Alto';
@@ -47,9 +53,20 @@ describe('PSCV Intelligence PRO — Motor Central de Reglas y Estadísticas', ()
     const youngTargets = getIndividualClinicalTargets(patYoung);
     expect(youngTargets.pasTarget).toBe(140);
     expect(youngTargets.hba1cTarget).toBe(7.0);
-    expect(youngTargets.ldlTarget).toBe(100);
+    expect(youngTargets.ldlTarget).toBe(70);
+    expect(getNonHdlTarget(patYoung.cvRisk.recordedRisk, patYoung.cvRisk.preventionType)).toBe(100);
     expect(evaluateLabClinicalStatus('HbA1c', 7.3, patYoung)).toBe('Fuera de meta');
-    expect(evaluateLabClinicalStatus('LDL', 92, patYoung)).toBe('Dentro de meta');
+    expect(evaluateLabClinicalStatus('LDL', 92, patYoung)).toBe('Fuera de meta');
+    expect(evaluateLabClinicalStatus('LDL', 64, patYoung)).toBe('Dentro de meta');
+
+    const patMod = structuredClone(patYoung);
+    patMod.cvRisk.recordedRisk = 'Moderado';
+    expect(getIndividualClinicalTargets(patMod).ldlTarget).toBe(100);
+    expect(evaluateLabClinicalStatus('LDL', 92, patMod)).toBe('Dentro de meta');
+
+    const patLow = structuredClone(patYoung);
+    patLow.cvRisk.recordedRisk = 'Bajo';
+    expect(getIndividualClinicalTargets(patLow).ldlTarget).toBe(130);
 
     const patElder = structuredClone(patYoung);
     patElder.age = 82;
@@ -450,5 +467,246 @@ describe('PSCV Intelligence PRO — Motor Central de Reglas y Estadísticas', ()
     expect(palliativeNeeds.some((n) => n.ruleCode === 'PSCV-HAB-01')).toBe(false);
     expect(palliativeNeeds.some((n) => n.ruleCode === 'PSCV-CARD-01')).toBe(false);
     expect(palliativeNeeds.some((n) => n.ruleCode === 'PSCV-ERC-01')).toBe(true);
+  });
+
+  it('cubre Bloque 1 MINSAL: No-HDL, pie/fondo ausente, HTA >=160/100, DM2 >=9% sin insulina, >=80a sobretratamiento, hipoalbuminemia, Canasta Ingreso y Post-Holter', () => {
+    const pat = structuredClone(seed.patients[0]);
+    pat.programStatus = 'Activo';
+    pat.age = 68;
+    pat.sex = 'Masculino';
+    pat.palliativeCare = false;
+    pat.foot = null;
+    pat.retinal = null;
+    pat.ecgLastAt = null;
+    pat.holterLastAt = '2026-11-28';
+    pat.lastContactAt = '2026-11-01';
+    pat.lastAttentionType = 'Ingreso';
+    pat.diagnoses = [
+      { id: 'b1-hta', conditionCode: 'I10', conditionLabel: 'HTA', category: 'HTA', diagnosedAt: '2026-11-01', isActive: true, source: 'Test' },
+      { id: 'b1-dm2', conditionCode: 'E11', conditionLabel: 'DM2', category: 'DM2', diagnosedAt: '2026-11-01', isActive: true, source: 'Test' },
+    ];
+    pat.medications = [
+      {
+        id: 'b1-met',
+        drugName: 'Metformina 850 mg',
+        activeIngredient: 'Metformina',
+        dose: '850 mg',
+        frequency: 'c/12h',
+        route: 'Oral',
+        startedAt: '2026-11-01',
+        endedAt: null,
+        adherence: 'Alta',
+        intolerances: null,
+        contraindications: null,
+        responsibleName: 'Med',
+      },
+    ];
+    pat.vitals = [
+      { id: 'b1-v', measuredAt: '2026-11-01', pas: 168, pad: 104, method: 'Estándar consulta', weightKg: 82, heightCm: 170, bmi: 28.4, waistCm: 98, source: 'Test' },
+    ];
+    pat.labs = [
+      { id: 'b1-hba', analyte: 'HbA1c', valueNumeric: 9.6, unit: '%', sampledAt: '2026-11-01', operationalStatus: 'Resultado disponible', validityStatus: 'Vigente', clinicalStatus: 'Fuera de meta', sourceLab: 'Lab' },
+      { id: 'b1-ct', analyte: 'ColesterolTotal', valueNumeric: 240, unit: 'mg/dL', sampledAt: '2026-11-01', operationalStatus: 'Resultado disponible', validityStatus: 'Vigente', clinicalStatus: 'Fuera de meta', sourceLab: 'Lab' },
+      { id: 'b1-hdl', analyte: 'HDL', valueNumeric: 40, unit: 'mg/dL', sampledAt: '2026-11-01', operationalStatus: 'Resultado disponible', validityStatus: 'Vigente', clinicalStatus: 'Fuera de meta', sourceLab: 'Lab' },
+      { id: 'b1-tg', analyte: 'Trigliceridos', valueNumeric: 540, unit: 'mg/dL', sampledAt: '2026-11-01', operationalStatus: 'Resultado disponible', validityStatus: 'Vigente', clinicalStatus: 'Hallazgo que requiere evaluación', sourceLab: 'Lab' },
+      { id: 'b1-alb', analyte: 'Albumina', valueNumeric: 3.1, unit: 'g/dL', sampledAt: '2026-11-01', operationalStatus: 'Resultado disponible', validityStatus: 'Vigente', clinicalStatus: 'Hallazgo que requiere evaluación', sourceLab: 'Lab' },
+    ];
+    pat.cvRisk = recalculateCVRisk(pat, 'Alto');
+    pat.capturedColumns = {
+      'Tipo de Atención': { value: 'Ingreso', sourceFile: 'tarjetero.xlsx', updatedAt: '2026-11-01' },
+    };
+
+    const nonHdl = computeNonHdlCholesterol(pat);
+    expect(nonHdl?.value).toBe(200);
+    expect(evaluateLabClinicalStatus('NoHDL', nonHdl!.value, pat)).toBe('Fuera de meta');
+
+    const needs = generatePatientNeeds(pat, CLINICAL_RULES_SEED, cutDate);
+    expect(needs.some((n) => n.ruleCode === 'PSCV-HTA-01' && n.priority === 'Alta prioridad')).toBe(true);
+    expect(needs.some((n) => n.ruleCode === 'PSCV-DM2-01' && n.needType.includes('insulinoterapia'))).toBe(true);
+    expect(needs.some((n) => n.ruleCode === 'PSCV-PIE-01')).toBe(true);
+    expect(needs.some((n) => n.ruleCode === 'PSCV-RET-01')).toBe(true);
+    expect(needs.some((n) => n.ruleCode === 'PSCV-LIP-01')).toBe(true);
+    expect(needs.some((n) => n.ruleCode === 'PSCV-NUT-01' && n.needType.includes('Hipertrigliceridemia'))).toBe(true);
+    expect(needs.some((n) => n.ruleCode === 'PSCV-ING-01')).toBe(true);
+    expect(needs.some((n) => n.ruleCode === 'PSCV-HOLT-01')).toBe(true);
+
+    // Hipoalbuminemia (<3.5 g/dL) con úlcera activa (cuando TG no es >=500)
+    const patAlb = structuredClone(pat);
+    patAlb.venousUlcerActive = true;
+    patAlb.labs = patAlb.labs.filter((l) => l.analyte !== 'Trigliceridos');
+    const albNeeds = generatePatientNeeds(patAlb, CLINICAL_RULES_SEED, cutDate);
+    expect(albNeeds.some((n) => n.ruleCode === 'PSCV-NUT-01' && n.needType.includes('Hipoalbuminemia'))).toBe(true);
+
+    // >=80 años sobretratamiento (HbA1c <7.0% bajo terapia hipoglicemiante)
+    const patElder = structuredClone(pat);
+    patElder.age = 84;
+    patElder.vitals = [
+      { id: 'b1-ve', measuredAt: '2026-11-01', pas: 132, pad: 74, method: 'Estándar consulta', weightKg: 62, heightCm: 162, bmi: 23.6, waistCm: 84, source: 'Test' },
+    ];
+    patElder.labs = [
+      { id: 'b1-hbae', analyte: 'HbA1c', valueNumeric: 6.3, unit: '%', sampledAt: '2026-11-01', operationalStatus: 'Resultado disponible', validityStatus: 'Vigente', clinicalStatus: 'Dentro de meta', sourceLab: 'Lab' },
+    ];
+    patElder.capturedColumns = {};
+    const elderOvertreatNeeds = generatePatientNeeds(patElder, CLINICAL_RULES_SEED, cutDate);
+    expect(elderOvertreatNeeds.some((n) => n.ruleCode === 'PSCV-DM2-01' && n.needType.includes('sobretratamiento'))).toBe(true);
+
+    // Hipoglicemia recurrente (3+ episodios/año) toma máxima prioridad sobre control estándar
+    patElder.capturedColumns = {
+      'Hipoglicemia (3 Episodios en 1 año)': { value: 'Sí', sourceFile: 'tarjetero.xlsx', updatedAt: '2026-11-01' },
+    };
+    const elderHypoNeeds = generatePatientNeeds(patElder, CLINICAL_RULES_SEED, cutDate);
+    expect(elderHypoNeeds.some((n) => n.ruleCode === 'PSCV-DM2-01' && n.needType.includes('Hipoglicemias recurrentes'))).toBe(true);
+
+    // Periodicidad estratificada por RCV
+    const pAlto = structuredClone(pat);
+    pAlto.cvRisk.recordedRisk = 'Alto';
+    pAlto.ecicep.stratum = 'G2';
+    pAlto.htaCompensated = 'Compensado';
+    pAlto.dm2Compensated = 'Compensado';
+    expect(getExpectedControlIntervalDays(pAlto)).toBe(90);
+
+    const pMod = structuredClone(pAlto);
+    pMod.cvRisk.recordedRisk = 'Moderado';
+    pMod.ecicep.stratum = 'G1';
+    expect(getExpectedControlIntervalDays(pMod)).toBe(180);
+
+    const pBajo = structuredClone(pMod);
+    pBajo.cvRisk.recordedRisk = 'Bajo';
+    expect(getExpectedControlIntervalDays(pBajo)).toBe(270);
+  });
+
+  it('cubre Bloques 2–5: auditoría DQ automática, indicadores MINSAL/equidad, vigencia renal <=12m, REM-A Holter/Test Visual y nuevos filtros de cohorte', () => {
+    const pat = structuredClone(seed.patients[0]);
+    pat.id = 'minsal-p1';
+    pat.programStatus = 'Activo';
+    pat.age = 64;
+    pat.diagnoses = [
+      { id: 'dx-e10', conditionCode: 'E10.9', conditionLabel: 'Diabetes Mellitus Tipo 1', category: 'DM2', diagnosedAt: '2018-01-01', isActive: true, source: 'Test' },
+      { id: 'dx-hta', conditionCode: 'I10', conditionLabel: 'HTA', category: 'HTA', diagnosedAt: '2019-01-01', isActive: true, source: 'Test' },
+      { id: 'dx-iam', conditionCode: 'I21', conditionLabel: 'IAM', category: 'IAM', diagnosedAt: '2021-01-01', isActive: true, source: 'Test' },
+    ];
+    pat.cvRisk.recordedRisk = 'Bajo'; // Subestimado intencionalmente
+    pat.cvRisk = recalculateCVRisk(pat, 'Bajo');
+    pat.ecicep.stratum = 'G1'; // Subestratificado frente a >=3 crónicas/IAM
+    pat.holterLastAt = '2026-10-12';
+    pat.diabeticEducationLastAt = '2026-09-10';
+    pat.visualTestLastAt = '2026-09-10';
+    pat.lastContactAt = '2026-01-15'; // >300 días al 2026-12-02
+    pat.capturedColumns = {
+      'Sin Complicaciones': { value: 'Sí', sourceFile: 'tarjetero.xlsx', updatedAt: cutDate },
+      'Usando Protocolo Hearts.': { value: 'Sí', sourceFile: 'tarjetero.xlsx', updatedAt: cutDate },
+      'El usuario se considera Perteneciente a algún Pueblo Indígena u originario': { value: 'Mapuche', sourceFile: 'tarjetero.xlsx', updatedAt: cutDate },
+      'Clasificación Beneficiario Fonasa': { value: 'Tramo B', sourceFile: 'tarjetero.xlsx', updatedAt: cutDate },
+    };
+    pat.labs = [
+      // Exámenes renales vencidos (>12m) NO deben contar en renalCoverage
+      { id: 'old-v', analyte: 'VFGe', valueNumeric: 65, unit: 'mL/min/1.73m²', sampledAt: '2024-06-01', operationalStatus: 'Resultado disponible', validityStatus: 'Vencido', clinicalStatus: 'Dentro de meta', sourceLab: 'Lab' },
+      { id: 'old-r', analyte: 'RAC', valueNumeric: 18, unit: 'mg/g', sampledAt: '2024-06-01', operationalStatus: 'Resultado disponible', validityStatus: 'Vencido', clinicalStatus: 'Dentro de meta', sourceLab: 'Lab' },
+    ];
+    pat.encounters = [
+      { id: 'enc-m', encounterDate: '2026-10-05', encounterType: 'Enfermería', professionalRole: 'Enfermería', professionalName: 'Enf.', modality: 'Presencial', summary: 'Enfermería (38320): Toma de Muestras', sourceSystem: 'Procedimientos de Enfermería' },
+      { id: 'enc-h', encounterDate: '2026-10-12', encounterType: 'Enfermería', professionalRole: 'Enfermería', professionalName: 'Enf.', modality: 'Presencial', summary: 'Enfermería (38320): Toma de Holter', sourceSystem: 'Procedimientos de Enfermería' },
+      { id: 'enc-v', encounterDate: '2026-09-10', encounterType: 'Enfermería', professionalRole: 'Enfermería', professionalName: 'Enf.', modality: 'Presencial', summary: 'Enfermería (38320): Test Visual', sourceSystem: 'Procedimientos de Enfermería' },
+    ];
+
+    const recomputed = recomputePatientClinicalState(pat, cutDate);
+    expect(isPatientType1Diabetes(recomputed)).toBe(true);
+
+    const dqAudits = auditPatientDataQuality(recomputed);
+    expect(dqAudits.length).toBeGreaterThanOrEqual(3); // RCV subestimado + ECICEP subestratificado + Sin Complicaciones contradicción
+
+    const dash = computeDashboardMetrics([recomputed], [], [], [], [], seed.institutionalTargets, cutDate);
+    expect(dash.renalCoverage.num).toBe(0); // Exámenes renales de 2024 no cumplen <=12m
+    expect(dash.renalCoverage.pct).toBe(0);
+    expect(dash.minsalIndicators.heartsCoverage.num).toBe(1);
+    expect(dash.minsalIndicators.diabeticEducationDm2.num).toBe(1);
+    expect(dash.minsalIndicators.remValidityRisk300).toBe(1);
+    expect(dash.minsalIndicators.dm1Count).toBe(1);
+    expect(dash.minsalIndicators.equityBreakdown.some((r) => r.group === 'Pueblo Indígena' && r.activeCount === 1)).toBe(true);
+
+    const remA = computeRemASummary([recomputed], cutDate);
+    expect(remA.find((r) => r.remCode === 'A04-MUES')?.totalCount).toBe(1);
+    expect(remA.find((r) => r.remCode === 'A04-HOLT')?.totalCount).toBe(1);
+    expect(remA.find((r) => r.remCode === 'A04-VIS')?.totalCount).toBe(1);
+
+    const cohortMatch = evaluateCohort(
+      [recomputed],
+      {
+        id: 'c-minsal',
+        institutionId: 'inst-curepto',
+        name: 'Prueba MINSAL',
+        description: '',
+        mode: 'Dinámica',
+        logicOperator: 'AND',
+        criteria: [
+          { id: 'c1', field: 'heartsProtocol', operator: 'EQUALS', value: 'true' },
+          { id: 'c2', field: 'hasHolter', operator: 'EQUALS', value: 'true' },
+          { id: 'c3', field: 'dm1Flag', operator: 'EQUALS', value: 'true' },
+          { id: 'c4', field: 'indigenous', operator: 'EQUALS', value: 'true' },
+          { id: 'c5', field: 'fonasaClass', operator: 'EQUALS', value: 'A-B' },
+          { id: 'c6', field: 'remExpiryRisk', operator: 'EQUALS', value: 'true' },
+        ],
+        createdBy: 'Test',
+        createdAt: cutDate,
+        sharedWithTeam: true,
+      },
+      cutDate
+    );
+    expect(cohortMatch.map((p) => p.id)).toEqual(['minsal-p1']);
+  });
+
+  it('clasifica pacientes activos de forma mutuamente excluyente para el filtro rápido RCV del Dashboard', () => {
+    // 1. Paciente con control multifactorial vigente y sin inasistencia -> COMPENSADO
+    const pComp = structuredClone(seed.patients[0]);
+    pComp.programStatus = 'Activo';
+    pComp.cvRisk.recordedRisk = 'Moderado';
+    pComp.htaCompensated = 'Compensado';
+    pComp.dm2Compensated = 'Compensado';
+    pComp.ldlCompensated = 'Compensado';
+    pComp.multifactorialControlled = true;
+    pComp.isMissedFollowUp = false;
+    pComp.vitals = [
+      { id: 'v-ok', measuredAt: cutDate, pas: 126, pad: 78, method: 'Estándar consulta', weightKg: 70, heightCm: 168, bmi: 24.8, waistCm: 84, source: 'Test' },
+    ];
+    pComp.labs = [
+      { id: 'l-ok', analyte: 'HbA1c', valueNumeric: 6.4, unit: '%', sampledAt: cutDate, operationalStatus: 'Resultado disponible', validityStatus: 'Vigente', clinicalStatus: 'Dentro de meta', sourceLab: 'Lab' },
+    ];
+    expect(classifyPatientCvStatus(pComp, [], cutDate)).toBe('COMPENSADO');
+
+    // 2. Paciente con compensación parcial / no evaluable sin banderas rojas -> EN_SEGUIMIENTO
+    const pSeg = structuredClone(pComp);
+    pSeg.htaCompensated = 'No compensado';
+    pSeg.multifactorialControlled = false;
+    pSeg.vitals = [
+      { id: 'v-mod', measuredAt: cutDate, pas: 146, pad: 86, method: 'Estándar consulta', weightKg: 74, heightCm: 168, bmi: 26.2, waistCm: 88, source: 'Test' },
+    ];
+    expect(classifyPatientCvStatus(pSeg, [], cutDate)).toBe('EN_SEGUIMIENTO');
+
+    // 3. Paciente con descompensación severa (PA >= 160/100) o RCV Alto descompensado -> ALTA_SOSPECHA
+    const pSevereBp = structuredClone(pSeg);
+    pSevereBp.vitals = [
+      { id: 'v-sev', measuredAt: cutDate, pas: 168, pad: 102, method: 'Estándar consulta', weightKg: 74, heightCm: 168, bmi: 26.2, waistCm: 88, source: 'Test' },
+    ];
+    expect(classifyPatientCvStatus(pSevereBp, [], cutDate)).toBe('ALTA_SOSPECHA');
+
+    const pHighRiskUncomp = structuredClone(pSeg);
+    pHighRiskUncomp.cvRisk.recordedRisk = 'Alto';
+    expect(classifyPatientCvStatus(pHighRiskUncomp, [], cutDate)).toBe('ALTA_SOSPECHA');
+
+    // 4. Partición completa de todos los pacientes activos del seed
+    const activeSeed = seed.patients.filter((p) => p.programStatus === 'Activo');
+    const openNeedsMap = new Map<string, typeof seed.clinicalNeeds>();
+    for (const n of seed.clinicalNeeds) {
+      if (n.status !== 'Abierta' && n.status !== 'En gestión') continue;
+      const list = openNeedsMap.get(n.patientId) ?? [];
+      list.push(n);
+      openNeedsMap.set(n.patientId, list);
+    }
+    const counts = { COMPENSADO: 0, EN_SEGUIMIENTO: 0, ALTA_SOSPECHA: 0 };
+    for (const p of activeSeed) {
+      const bucket = classifyPatientCvStatus(p, openNeedsMap.get(p.id) ?? [], cutDate);
+      counts[bucket] += 1;
+    }
+    expect(counts.COMPENSADO + counts.EN_SEGUIMIENTO + counts.ALTA_SOSPECHA).toBe(activeSeed.length);
   });
 });
