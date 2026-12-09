@@ -1,4 +1,5 @@
 import {
+  AllowedModuleKey,
   Appointment,
   ArcopRequest,
   AuditChainVerification,
@@ -70,6 +71,15 @@ export interface WorkspacePayload {
   cutDate?: string;
 }
 
+export interface SsoSimulatorProfile {
+  id: string;
+  label: string;
+  fullName: string;
+  rut: string;
+  rol: string;
+  servicio: string;
+}
+
 export interface AuthStatusPayload {
   setupRequired: boolean;
   demoMode: boolean;
@@ -78,7 +88,10 @@ export interface AuthStatusPayload {
   deploymentProfile?: 'internet' | 'intranet';
   offlineIntranetMode?: boolean;
   ssoEnabled?: boolean;
-  portalUrl?: string;
+  ssoSimulatorEnabled?: boolean;
+  ssoSystemCode?: string | null;
+  ssoSimulatorProfiles?: SsoSimulatorProfile[];
+  portalUrl?: string | null;
 }
 
 export interface SsoUserProfile {
@@ -107,7 +120,8 @@ export interface SsoUserProfile {
     grado?: string;
     ley?: string;
   } | null;
-  portalUrl?: string;
+  portalUrl?: string | null;
+  simulated?: boolean;
 }
 
 export interface AuthMeResponse {
@@ -174,7 +188,7 @@ export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   if (init?.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const res = await fetch(url, { credentials: 'same-origin', ...init, headers });
+  const res = await fetch(url, { credentials: 'include', ...init, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     handleUnauthorizedIfNeeded(url, res.status);
@@ -213,6 +227,7 @@ export async function downloadServerXlsx(params: {
   }
   const res = await fetch('/api/exports/xlsx', {
     method: 'POST',
+    credentials: 'include',
     headers,
     body: JSON.stringify(params),
   });
@@ -256,6 +271,7 @@ export async function downloadRempMatrixXlsx(params: {
   }
   const res = await fetch('/api/exports/remp-xlsx', {
     method: 'POST',
+    credentials: 'include',
     headers,
     body: JSON.stringify(params),
   });
@@ -297,6 +313,7 @@ export async function downloadServerPatientsXlsx(params: {
   }
   const res = await fetch('/api/exports/patients-xlsx', {
     method: 'POST',
+    credentials: 'include',
     headers,
     body: JSON.stringify(params),
   });
@@ -325,6 +342,16 @@ export async function downloadServerPatientsXlsx(params: {
 export const pscvApi = {
   authStatus: () => apiFetch<AuthStatusPayload>('/api/auth/status'),
   authMe: () => apiFetch<AuthMeResponse>('/api/auth/me'),
+  simulateSsoLogin: (profileId: string) =>
+    apiFetch<{
+      ok: boolean;
+      callbackUrl: string;
+      systemCode: string;
+      profile: { id: string; label: string; fullName: string; rol: string };
+    }>('/api/auth/sso/simulate', {
+      method: 'POST',
+      body: JSON.stringify({ profileId }),
+    }),
   claimAdmin: (password: string) =>
     apiFetch<AuthSessionResponse>('/api/auth/claim-admin', {
       method: 'POST',
@@ -577,12 +604,48 @@ export const pscvApi = {
     }),
   updateUser: (
     id: string,
-    body: { isActive?: boolean; mfaEnabled?: boolean; resetMfa?: boolean; sectorId?: string | null }
+    body: {
+      isActive?: boolean;
+      mfaEnabled?: boolean;
+      resetMfa?: boolean;
+      sectorId?: string | null;
+      roleCode?: RoleCode;
+    }
   ) =>
     apiFetch<{ user: UserAccount }>(`/api/users/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+  updateRoleProfile: (
+    code: RoleCode,
+    body: {
+      description?: string;
+      canEditClinical?: boolean;
+      canManageAppointments?: boolean;
+      canExportNominal?: boolean;
+      canManageRules?: boolean;
+      canImportData?: boolean;
+      canViewAudit?: boolean;
+      canManageUsers?: boolean;
+      canCloseREM?: boolean;
+      canViewClinicalDetail?: boolean;
+      allowedModules?: AllowedModuleKey[];
+    }
+  ) =>
+    apiFetch<{ role: RoleDefinition; rolesCatalog: Record<RoleCode, RoleDefinition> }>(
+      `/api/roles/${encodeURIComponent(code)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }
+    ),
+  resetRoleProfile: (code: RoleCode) =>
+    apiFetch<{ role: RoleDefinition; rolesCatalog: Record<RoleCode, RoleDefinition> }>(
+      `/api/roles/${encodeURIComponent(code)}/reset`,
+      {
+        method: 'POST',
+      }
+    ),
   setUserPassword: (id: string, newPassword: string) =>
     apiFetch<{ ok: boolean; user: UserAccount }>(`/api/users/${id}/password`, {
       method: 'POST',

@@ -111,6 +111,57 @@ export function resolveSsoConfig(env: NodeJS.ProcessEnv = process.env): SsoConfi
   };
 }
 
+const DEV_EPHEMERAL_SSO_SECRET = crypto.randomBytes(32).toString('hex');
+
+/**
+ * Resuelve la configuración SSO de forma opcional para permitir el arranque del servidor
+ * en entornos de desarrollo o despliegues sin APLoginTotal (donde opera el login local).
+ * Si SSO_REQUIRED=true, falla explícitamente cuando faltan JWT_SECRET o SSO_SYSTEM_CODE.
+ */
+export function resolveOptionalSsoConfig(env: NodeJS.ProcessEnv = process.env): SsoConfig | null {
+  const ssoRequired = parseBool(stripSurroundingQuotes(env.SSO_REQUIRED), false);
+  const jwtSecret = stripSurroundingQuotes(env.JWT_SECRET);
+  const systemCode = stripSurroundingQuotes(env.SSO_SYSTEM_CODE);
+
+  if (!jwtSecret || jwtSecret.length < 16 || !systemCode) {
+    if (ssoRequired) {
+      return resolveSsoConfig(env);
+    }
+    return null;
+  }
+
+  return resolveSsoConfig(env);
+}
+
+/**
+ * Resuelve el modo SSO en tiempo de ejecución:
+ * - Si JWT_SECRET y SSO_SYSTEM_CODE están configurados: usa el SSO real de APLoginTotal.
+ * - Si no están configurados y NODE_ENV !== 'production' (y SSO_REQUIRED !== 'true'):
+ *   activa un simulador fiel de APLoginTotal con clave efímera en memoria por proceso.
+ */
+export function resolveRuntimeSsoConfig(
+  env: NodeJS.ProcessEnv = process.env
+): { config: SsoConfig | null; isSimulatedDev: boolean } {
+  const explicit = resolveOptionalSsoConfig(env);
+  if (explicit) {
+    return { config: explicit, isSimulatedDev: false };
+  }
+  const isProd = (env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  if (isProd) {
+    return { config: null, isSimulatedDev: false };
+  }
+  const systemCode = stripSurroundingQuotes(env.SSO_SYSTEM_CODE) || 'Pscv';
+  return {
+    config: {
+      portalUrl: '/',
+      systemCode,
+      jwtSecret: DEV_EPHEMERAL_SSO_SECRET,
+      cookieSecure: false,
+    },
+    isSimulatedDev: true,
+  };
+}
+
 export function buildPortalErrorUrl(portalUrl: string, errorCode = 'sso_invalido'): string {
   const sep = portalUrl.includes('?') ? '&' : '?';
   return `${portalUrl}${sep}error=${encodeURIComponent(errorCode)}`;
@@ -131,6 +182,13 @@ function base64UrlDecodeJson<T>(segment: string): T | null {
 
 function signHs256(signingInput: string, secret: string | Buffer): string {
   return crypto.createHmac('sha256', secret).update(signingInput).digest('base64url');
+}
+
+export function signIncomingSsoJwt(payload: SsoTokenPayload, config: SsoConfig): string {
+  const headerB64 = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const payloadB64 = base64UrlEncode(JSON.stringify(payload));
+  const sigB64 = signHs256(`${headerB64}.${payloadB64}`, config.jwtSecret);
+  return `${headerB64}.${payloadB64}.${sigB64}`;
 }
 
 function timingSafeEqualStrings(a: string, b: string): boolean {
@@ -360,30 +418,41 @@ export function getSsoSessionCookie(req: Request): string | null {
   return val && val.length > 0 ? val : null;
 }
 
-export function setSsoSessionCookie(res: Response, jwtToken: string, config: SsoConfig): void {
+export function setSsoSessionCookie(
+  res: Response,
+  jwtToken: string,
+  config: SsoConfig,
+  opts?: { crossSiteIframe?: boolean }
+): void {
+  const useCrossSite = Boolean(opts?.crossSiteIframe);
   const attrs = [
     `${SSO_SESSION_COOKIE_NAME}=${encodeURIComponent(jwtToken)}`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
+    useCrossSite ? 'SameSite=None' : 'SameSite=Lax',
     `Max-Age=${SSO_SESSION_TTL_SECONDS}`,
   ];
-  if (config.cookieSecure) {
+  if (config.cookieSecure || useCrossSite) {
     attrs.push('Secure');
   }
   res.setHeader('Set-Cookie', attrs.join('; '));
 }
 
-export function clearSsoSessionCookie(res: Response, config: SsoConfig): void {
+export function clearSsoSessionCookie(
+  res: Response,
+  config: SsoConfig,
+  opts?: { crossSiteIframe?: boolean }
+): void {
+  const useCrossSite = Boolean(opts?.crossSiteIframe);
   const attrs = [
     `${SSO_SESSION_COOKIE_NAME}=`,
     'Path=/',
     'HttpOnly',
-    'SameSite=Lax',
+    useCrossSite ? 'SameSite=None' : 'SameSite=Lax',
     'Max-Age=0',
     'Expires=Thu, 01 Jan 1970 00:00:00 GMT',
   ];
-  if (config.cookieSecure) {
+  if (config.cookieSecure || useCrossSite) {
     attrs.push('Secure');
   }
   res.setHeader('Set-Cookie', attrs.join('; '));

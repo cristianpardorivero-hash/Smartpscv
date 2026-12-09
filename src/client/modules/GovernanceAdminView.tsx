@@ -56,6 +56,7 @@ import {
   UserAccount,
 } from '../../shared/types';
 import { pscvApi } from '../api';
+import { RoleProfilesConfigPanel } from './RoleProfilesConfigPanel';
 import {
   ConfirmDialog,
   ModalDialog,
@@ -145,6 +146,7 @@ export function GovernanceAdminView({
     confirmPassword: '',
     isActive: true,
   });
+  const [usersTab, setUsersTab] = useState<'cuentas' | 'perfiles'>('cuentas');
   const [privacyTab, setPrivacyTab] = useState<'politica' | 'arcop' | 'incidentes' | 'rat_eipd'>('politica');
   const [ruleSearch, setRuleSearch] = useState('');
   const [auditSearch, setAuditSearch] = useState('');
@@ -1000,6 +1002,43 @@ export function GovernanceAdminView({
           />
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SegmentedTabs
+            value={usersTab}
+            onChange={(v) => {
+              setUsersTab(v as 'cuentas' | 'perfiles');
+              setGovError(null);
+              setGovFeedback(null);
+            }}
+            items={[
+              { id: 'cuentas', label: 'Cuentas de usuarios', count: users.length },
+              {
+                id: 'perfiles',
+                label: 'Perfiles de roles y módulos',
+                count: availableRoles.length,
+              },
+            ]}
+          />
+          {usersTab === 'cuentas' && roleDef.canManageUsers && (
+            <button
+              type="button"
+              onClick={() => setUsersTab('perfiles')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-xs font-medium hover:bg-indigo-100/70 dark:hover:bg-indigo-950/70 transition-colors cursor-pointer"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              Configurar roles y acceso a módulos
+            </button>
+          )}
+        </div>
+
+        {usersTab === 'perfiles' ? (
+          <RoleProfilesConfigPanel
+            rolesCatalog={rolesCatalog}
+            users={users}
+            activeRoleDef={roleDef}
+            onRolesUpdated={() => onGovernanceUpdated?.()}
+          />
+        ) : (
         <Surface className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left border-collapse">
@@ -1037,7 +1076,47 @@ export function GovernanceAdminView({
                           </div>
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 font-medium text-slate-700 dark:text-slate-300">{r.name}</td>
+                      <td className="py-2.5 px-3 font-medium text-slate-700 dark:text-slate-300">
+                        {roleDef.canManageUsers ? (
+                          <select
+                            aria-label={`Rol de ${u.fullName}`}
+                            value={u.roleCode}
+                            onChange={async (e) => {
+                              const nextRole = e.target.value as RoleCode;
+                              if (nextRole === u.roleCode) return;
+                              setGovError(null);
+                              setGovFeedback(null);
+                              try {
+                                const res = await pscvApi.updateUser(u.id, { roleCode: nextRole });
+                                onUserUpdated?.(res.user);
+                                setGovFeedback(
+                                  `Rol actualizado para ${u.fullName}: ${rolesCatalog[nextRole]?.name ?? nextRole}.`
+                                );
+                              } catch (err: unknown) {
+                                setGovError(
+                                  err instanceof Error ? err.message : 'No fue posible actualizar el rol del usuario.'
+                                );
+                              }
+                            }}
+                            className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200 max-w-[190px]"
+                          >
+                            {availableRoles.map((roleOpt) => (
+                              <option
+                                key={roleOpt.code}
+                                value={roleOpt.code}
+                                disabled={
+                                  roleOpt.code === 'ADMIN_INSTITUCIONAL' &&
+                                  roleDef.code !== 'ADMIN_INSTITUCIONAL'
+                                }
+                              >
+                                {roleOpt.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          r.name
+                        )}
+                      </td>
                       <td className="py-2.5 px-3">{r.canViewClinicalDetail ? 'Sí' : 'Restringido'}</td>
                       <td className="py-2.5 px-3">{r.canEditClinical ? 'Sí' : 'No'}</td>
                       <td className="py-2.5 px-3">{r.canManageAppointments ? 'Sí' : 'No'}</td>
@@ -1130,6 +1209,7 @@ export function GovernanceAdminView({
           </table>
           </div>
         </Surface>
+        )}
 
         {govError && !pwdTargetUser && (
           <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">

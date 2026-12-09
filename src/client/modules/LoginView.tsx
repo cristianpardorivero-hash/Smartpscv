@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Shield, UserCheck, Lock, ArrowRight, KeyRound, CheckCircle2 } from 'lucide-react';
+import { Shield, UserCheck, Lock, ArrowRight, KeyRound, CheckCircle2, Building2, ChevronDown } from 'lucide-react';
 import { AuthSessionResponse, AuthStatusPayload, pscvApi } from '../api';
 
 interface LoginViewProps {
@@ -8,6 +8,12 @@ interface LoginViewProps {
 }
 
 export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
+  const ssoProfiles = authStatus.ssoSimulatorProfiles || [];
+  const hasSsoSimulator = Boolean(authStatus.ssoSimulatorEnabled && ssoProfiles.length > 0);
+  const [selectedProfileId, setSelectedProfileId] = useState<string>(ssoProfiles[0]?.id || 'admin');
+  const [showLocalFallback, setShowLocalFallback] = useState<boolean>(!hasSsoSimulator);
+  const [ssoSubmitting, setSsoSubmitting] = useState<boolean>(false);
+
   const [identifier, setIdentifier] = useState(
     authStatus.setupRequired ? 'admin.tic@hospitalcurepto.demo' : ''
   );
@@ -18,6 +24,23 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
   const [mfaCode, setMfaCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const selectedProfile = ssoProfiles.find((p) => p.id === selectedProfileId) || ssoProfiles[0] || null;
+
+  const handleSimulatedSsoLogin = async () => {
+    if (!selectedProfile) return;
+    setErrorMsg(null);
+    setSsoSubmitting(true);
+    try {
+      const res = await pscvApi.simulateSsoLogin(selectedProfile.id);
+      window.location.assign(res.callbackUrl);
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'No fue posible iniciar el flujo SSO APLoginTotal simulado.'
+      );
+      setSsoSubmitting(false);
+    }
+  };
 
   const handleClaimAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,7 +132,9 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
         <div className="hidden sm:flex items-center gap-2 text-xs text-slate-400">
           <Shield className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
           <span>
-            {authStatus.offlineIntranetMode || authStatus.deploymentProfile === 'intranet'
+            {hasSsoSimulator
+              ? `SSO APLoginTotal (${authStatus.ssoSystemCode || 'Pscv'}) · Entorno Simulado`
+              : authStatus.offlineIntranetMode || authStatus.deploymentProfile === 'intranet'
               ? 'Modo Intranet Sin Conexión · DS 41 · Ley 21.719'
               : 'Red Institucional · DS 41 · Ley 21.719 · Ley 21.663'}
           </span>
@@ -133,7 +158,7 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
           <div className="pt-2 space-y-3 text-xs text-slate-300 border-t border-slate-800/90">
             <div className="flex items-start gap-2.5 pt-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-              <span>Sesiones firmadas con bloqueo automático por inactividad y 2FA TOTP</span>
+              <span>Integración SSO APLoginTotal HS256 con protección anti-replay y cookie HttpOnly</span>
             </div>
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -151,14 +176,18 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
           <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-200 dark:border-slate-800">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white font-display">
-                {authStatus.setupRequired
+                {hasSsoSimulator && !showLocalFallback
+                  ? 'Portal Institucional APLoginTotal'
+                  : authStatus.setupRequired
                   ? 'Configuración Inicial de Seguridad'
                   : mfaChallengeToken
                   ? 'Verificación de Segundo Factor (TOTP)'
                   : 'Ingreso Institucional Verificado'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {authStatus.setupRequired
+                {hasSsoSimulator && !showLocalFallback
+                  ? 'Simulación fiel del entorno de producción (JWT HS256 → /api/auth/sso → cookie de sesión)'
+                  : authStatus.setupRequired
                   ? 'Define la contraseña inicial del Administrador Institucional para habilitar el acceso'
                   : mfaChallengeToken
                   ? `Ingresa el código de 6 dígitos de tu app autenticadora para ${mfaEmail}`
@@ -166,7 +195,13 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-              {authStatus.setupRequired || mfaChallengeToken ? <KeyRound className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+              {hasSsoSimulator && !showLocalFallback ? (
+                <Building2 className="w-5 h-5" />
+              ) : authStatus.setupRequired || mfaChallengeToken ? (
+                <KeyRound className="w-5 h-5" />
+              ) : (
+                <Lock className="w-5 h-5" />
+              )}
             </div>
           </div>
 
@@ -176,170 +211,276 @@ export function LoginView({ authStatus, onAuthenticated }: LoginViewProps) {
             </div>
           )}
 
-          {authStatus.setupRequired ? (
-            <form onSubmit={handleClaimAdmin} className="space-y-4">
-              <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-xs text-indigo-900 dark:text-indigo-200">
-                <strong>Primer arranque detectado:</strong> establece la clave maestra inicial para la cuenta{' '}
-                <code className="font-mono font-semibold">admin.tic@hospitalcurepto.demo</code>. Luego podrás asignar contraseñas a todo el equipo en{' '}
-                <strong>Administración &gt; Usuarios y permisos</strong>.
-              </div>
+          {hasSsoSimulator && (
+            <div className="space-y-4">
+              {!showLocalFallback && (
+                <>
+                  <div className="p-3.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/80 text-xs text-indigo-950 dark:text-indigo-200 space-y-1">
+                    <div className="font-semibold flex items-center justify-between gap-2">
+                      <span>Ambiente Hospitalario Simulado · Sistema {authStatus.ssoSystemCode || 'Pscv'}</span>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/80 text-indigo-700 dark:text-indigo-200">
+                        HS256 · /api/auth/sso
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-indigo-800/90 dark:text-indigo-300/90 leading-relaxed">
+                      Selecciona el perfil funcionario para emitir un token JWT firmado idéntico al Portal APLoginTotal e ingresar con sus permisos RBAC reales.
+                    </p>
+                  </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Cuenta Administrador Institucional
-                </label>
-                <div className="relative">
-                  <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
-                  <input
-                    type="text"
-                    readOnly
-                    value="admin.tic@hospitalcurepto.demo"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-xs text-slate-600 dark:text-slate-300"
-                  />
-                </div>
-              </div>
+                  <div>
+                    <label
+                      htmlFor="sso-profile-select"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                    >
+                      Perfil Funcionario Institucional (APLoginTotal)
+                    </label>
+                    <select
+                      id="sso-profile-select"
+                      value={selectedProfileId}
+                      onChange={(e) => setSelectedProfileId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      {ssoProfiles.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label} — {p.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Nueva Contraseña de Administrador (mín. 8 caracteres, mayúscula, minúscula y número)
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
+                  {selectedProfile && (
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 grid grid-cols-2 gap-x-4 gap-y-2 text-[11px]">
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400 block">Funcionario</span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">
+                          {selectedProfile.fullName}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400 block">RUT</span>
+                        <span className="font-mono font-medium text-slate-800 dark:text-slate-100">
+                          {selectedProfile.rut}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400 block">Rol APLoginTotal</span>
+                        <span className="font-medium text-indigo-700 dark:text-indigo-300">
+                          {selectedProfile.rol}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400 block">Servicio Titular</span>
+                        <span className="font-medium text-slate-800 dark:text-slate-100">
+                          {selectedProfile.servicio}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Confirmar Contraseña
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer mt-2"
-              >
-                <span>{submitting ? 'Configurando seguridad...' : 'Activar Administrador e Ingresar'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
-          ) : mfaChallengeToken ? (
-            <form onSubmit={handleMfaSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Código TOTP (6 dígitos) o Código de Recuperación
-                </label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
-                  <input
-                    type="text"
-                    required
-                    autoFocus
-                    autoComplete="one-time-code"
-                    value={mfaCode}
-                    onChange={(e) => setMfaCode(e.target.value)}
-                    placeholder="123456 o ABCD-EFGH"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono tracking-wider focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  El código tiene validez temporal de 30 segundos (estándar RFC 6238).
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMfaChallengeToken(null);
-                    setMfaCode('');
-                    setErrorMsg(null);
-                  }}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
-                >
-                  Volver
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                >
-                  <span>{submitting ? 'Validando segundo factor...' : 'Verificar Código e Ingresar'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </form>
-          ) : (
-            <form onSubmit={handleCredentialSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Correo Institucional o ID de Cuenta
-                </label>
-                <div className="relative">
-                  <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
-                  <input
-                    type="text"
-                    required
-                    autoComplete="username"
-                    value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="ej. admin.tic@hospitalcurepto.demo"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  Contraseña Institucional
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
-                  <input
-                    type="password"
-                    required
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  Las credenciales son verificadas exclusivamente en servidor con registro de auditoría.
-                </div>
-              </div>
+                  <button
+                    type="button"
+                    onClick={handleSimulatedSsoLogin}
+                    disabled={ssoSubmitting}
+                    className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <span>
+                      {ssoSubmitting
+                        ? 'Emitiendo token JWT y validando sesión...'
+                        : 'Ingresar vía SSO APLoginTotal'}
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </>
+              )}
 
               <button
-                type="submit"
-                disabled={submitting}
-                className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer mt-2"
+                type="button"
+                onClick={() => {
+                  setShowLocalFallback((v) => !v);
+                  setErrorMsg(null);
+                }}
+                className="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700/80 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <span>{submitting ? 'Verificando credenciales...' : 'Validar Credenciales y Acceder'}</span>
-                <ArrowRight className="w-4 h-4" />
+                <span>
+                  {showLocalFallback
+                    ? 'Volver al acceso SSO APLoginTotal (Simulador)'
+                    : 'Ingresar con credenciales locales (respaldo)'}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${showLocalFallback ? 'rotate-180' : ''}`}
+                />
               </button>
-            </form>
+            </div>
+          )}
+
+          {(!hasSsoSimulator || showLocalFallback) && (
+            <div className={hasSsoSimulator ? 'mt-4 pt-4 border-t border-slate-200 dark:border-slate-800' : ''}>
+              {authStatus.setupRequired ? (
+                <form onSubmit={handleClaimAdmin} className="space-y-4">
+                  <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-xs text-indigo-900 dark:text-indigo-200">
+                    <strong>Primer arranque detectado:</strong> establece la clave maestra inicial para la cuenta{' '}
+                    <code className="font-mono font-semibold">admin.tic@hospitalcurepto.demo</code>. Luego podrás asignar contraseñas a todo el equipo en{' '}
+                    <strong>Administración &gt; Usuarios y permisos</strong>.
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Cuenta Administrador Institucional
+                    </label>
+                    <div className="relative">
+                      <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
+                      <input
+                        type="text"
+                        readOnly
+                        value="admin.tic@hospitalcurepto.demo"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/80 text-xs text-slate-600 dark:text-slate-300"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Nueva Contraseña de Administrador (mín. 8 caracteres, mayúscula, minúscula y número)
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••••••"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Confirmar Contraseña
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="••••••••••••"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer mt-2"
+                  >
+                    <span>{submitting ? 'Configurando seguridad...' : 'Activar Administrador e Ingresar'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              ) : mfaChallengeToken ? (
+                <form onSubmit={handleMfaSubmit} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Código TOTP (6 dígitos) o Código de Recuperación
+                    </label>
+                    <div className="relative">
+                      <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
+                      <input
+                        type="text"
+                        required
+                        autoFocus
+                        autoComplete="one-time-code"
+                        value={mfaCode}
+                        onChange={(e) => setMfaCode(e.target.value)}
+                        placeholder="123456 o ABCD-EFGH"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono tracking-wider focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      El código tiene validez temporal de 30 segundos (estándar RFC 6238).
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMfaChallengeToken(null);
+                        setMfaCode('');
+                        setErrorMsg(null);
+                      }}
+                      className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      Volver
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <span>{submitting ? 'Validando segundo factor...' : 'Verificar Código e Ingresar'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleCredentialSubmit} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Correo Institucional o ID de Cuenta
+                    </label>
+                    <div className="relative">
+                      <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
+                      <input
+                        type="text"
+                        required
+                        autoComplete="username"
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        placeholder="ej. admin.tic@hospitalcurepto.demo"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                      Contraseña Institucional
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
+                      <input
+                        type="password"
+                        required
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••••••"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-1">
+                      Las credenciales son verificadas exclusivamente en servidor con registro de auditoría.
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer mt-2"
+                  >
+                    <span>{submitting ? 'Verificando credenciales...' : 'Validar Credenciales y Acceder'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+              )}
+            </div>
           )}
 
           <div className="mt-5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">

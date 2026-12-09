@@ -21,6 +21,7 @@ import {
 } from '../shared/rulesEngine';
 import { LockoutRecord } from './auth';
 import { UserMfaRecord } from './totp';
+import { RoleOverrideRecord } from '../shared/roleAccess';
 import {
   Appointment,
   AppointmentStage,
@@ -50,6 +51,7 @@ import {
   RescueProcess,
   RetinalScreening,
   RiskCategory,
+  RoleCode,
   Sector,
   SecurityIncident,
   UserAccount,
@@ -84,6 +86,7 @@ export interface DatabaseState {
   authCredentials?: Record<string, string>;
   mfaSecrets?: Record<string, UserMfaRecord>;
   authLockouts?: Record<string, LockoutRecord>;
+  roleOverrides?: Partial<Record<RoleCode, RoleOverrideRecord>>;
   pseudonymSalt?: string;
 }
 

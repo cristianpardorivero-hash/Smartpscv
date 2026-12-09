@@ -90,6 +90,9 @@ function normalizeDatabaseState(parsed: DatabaseState): DatabaseState {
   if (!parsed.authLockouts || typeof parsed.authLockouts !== 'object') {
     parsed.authLockouts = {};
   }
+  if (!parsed.roleOverrides || typeof parsed.roleOverrides !== 'object') {
+    parsed.roleOverrides = {};
+  }
   if (!parsed.pseudonymSalt) {
     parsed.pseudonymSalt = crypto.randomBytes(32).toString('hex');
   }

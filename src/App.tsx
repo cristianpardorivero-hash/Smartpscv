@@ -37,7 +37,7 @@ import {
   Waypoints,
   X,
 } from 'lucide-react';
-import { onAuthUnauthorized, pscvApi, setAuthToken } from './client/api';
+import { onAuthUnauthorized, pscvApi, setAuthToken, SsoUserProfile } from './client/api';
 import { PatientQuickDrawer } from './client/components/PatientQuickDrawer';
 import { ModalDialog, SideDrawer, SkeletonRows } from './client/components/ui';
 import { AgendaKanbanView } from './client/modules/AgendaKanbanView';
@@ -220,6 +220,7 @@ export default function App() {
   const [ssoAuthed, setSsoAuthed] = useState<boolean>(false);
   const [ssoChecked, setSsoChecked] = useState<boolean>(false);
   const [ssoPortalUrl, setSsoPortalUrl] = useState<string | null>(null);
+  const [ssoProfile, setSsoProfile] = useState<SsoUserProfile | null>(null);
   const isAuthenticated = Boolean(authToken || ssoAuthed);
   const [darkMode, setDarkMode] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -333,6 +334,7 @@ export default function App() {
         if (!active) return;
         if (me?.user) {
           setSsoAuthed(true);
+          setSsoProfile(me.sso ?? null);
           if (me.sso?.portalUrl) {
             setSsoPortalUrl(me.sso.portalUrl);
           }
@@ -341,6 +343,7 @@ export default function App() {
       .catch(() => {
         if (!active) return;
         setSsoAuthed(false);
+        setSsoProfile(null);
       })
       .finally(() => {
         if (active) setSsoChecked(true);
@@ -355,6 +358,7 @@ export default function App() {
       setAuthToken(null);
       setAuthTokenState(null);
       setSsoAuthed(false);
+      setSsoProfile(null);
       setActivePatientId(null);
       setQuickPatientId(null);
       queryClient.clear();
@@ -388,7 +392,7 @@ export default function App() {
   // Enforce role-based module & territory scope alignment on login/profile changes
   useEffect(() => {
     if (!boot) return;
-    if (!isModuleAllowedForRole(boot.activeUser.roleCode, activeModule)) {
+    if (!isModuleAllowedForRole(boot.activeUser.roleCode, activeModule, boot.roleDef)) {
       setActiveModule('dashboard');
     }
     if (!hasNetworkScope(boot.activeUser) && institutionId !== boot.activeUser.institutionId) {
@@ -402,6 +406,7 @@ export default function App() {
     boot?.activeUser?.roleCode,
     boot?.activeUser?.institutionId,
     boot?.activeUser?.sectorId,
+    boot?.roleDef?.allowedModules,
     activeModule,
   ]);
 
@@ -457,7 +462,7 @@ export default function App() {
   const handleLogout = async (reasonMsg?: string) => {
     setShowUserMenu(false);
     setIdleWarningSeconds(null);
-    let redirectUrl: string | undefined = ssoPortalUrl || authStatus?.portalUrl;
+    let redirectUrl: string | undefined = ssoPortalUrl || authStatus?.portalUrl || undefined;
     const wasSso = ssoAuthed;
     try {
       const res = await pscvApi.logout();
@@ -470,6 +475,7 @@ export default function App() {
     setAuthToken(null);
     setAuthTokenState(null);
     setSsoAuthed(false);
+    setSsoProfile(null);
     setActivePatientId(null);
     setQuickPatientId(null);
     queryClient.clear();
@@ -596,9 +602,9 @@ export default function App() {
     const roleCode = boot.activeUser.roleCode;
     return NAV_GROUPS.map((group) => ({
       ...group,
-      items: group.items.filter((item) => isModuleAllowedForRole(roleCode, item.id)),
+      items: group.items.filter((item) => isModuleAllowedForRole(roleCode, item.id, boot.roleDef)),
     })).filter((group) => group.items.length > 0);
-  }, [boot?.activeUser?.roleCode]);
+  }, [boot?.activeUser?.roleCode, boot?.roleDef?.allowedModules]);
 
   const cutDatePresets = useMemo(
     () => buildCutDatePresets(boot?.defaultCutDate || '2026-12-02'),
@@ -975,7 +981,10 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setShowNotifs(false);
-                          if (n.targetModule && isModuleAllowedForRole(boot.activeUser.roleCode, n.targetModule)) {
+                          if (
+                            n.targetModule &&
+                            isModuleAllowedForRole(boot.activeUser.roleCode, n.targetModule, boot.roleDef)
+                          ) {
                             navigateToModule(n.targetModule as ModuleKey);
                           }
                         }}
@@ -1036,6 +1045,27 @@ export default function App() {
                       <div className="font-semibold text-slate-900 dark:text-slate-100">{boot.activeUser.fullName}</div>
                       <div className="text-[11px] text-rose-600 dark:text-rose-400">{boot.roleDef.name}</div>
                       <div className="text-[11px] text-slate-500 truncate">{boot.activeUser.email}</div>
+                      {ssoProfile && (
+                        <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                          <div className="font-semibold text-indigo-600 dark:text-indigo-400">
+                            {ssoProfile.simulated ? 'SSO APLoginTotal (Simulado)' : 'SSO APLoginTotal'}
+                          </div>
+                          <div>
+                            RUT: <span className="font-mono text-slate-700 dark:text-slate-200">{ssoProfile.rut}</span>
+                          </div>
+                          {ssoProfile.servicio_titular?.servicio_nombre && (
+                            <div className="truncate">
+                              Servicio: <span className="text-slate-700 dark:text-slate-200">{ssoProfile.servicio_titular.servicio_nombre}</span>
+                            </div>
+                          )}
+                          {ssoProfile.datos_contractuales?.unidad && (
+                            <div className="truncate">
+                              Unidad: <span className="text-slate-700 dark:text-slate-200">{ssoProfile.datos_contractuales.unidad}</span>
+                              {ssoProfile.datos_contractuales.calidad ? ` · ${ssoProfile.datos_contractuales.calidad}` : ''}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <button
                       type="button"

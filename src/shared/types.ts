@@ -13,6 +13,31 @@ export type RoleCode =
   | 'AUDITOR'
   | 'CONSULTA_AUTORIZADA';
 
+export type AllowedModuleKey =
+  | 'dashboard'
+  | 'prioridades'
+  | 'pacientes'
+  | 'agenda'
+  | 'continuidad'
+  | 'examenes'
+  | 'farmacia'
+  | 'derivaciones'
+  | 'programacion'
+  | 'ges'
+  | 'poblacional'
+  | 'cohortes'
+  | 'copilot'
+  | 'simulador'
+  | 'rem'
+  | 'importaciones'
+  | 'calidad'
+  | 'biblioteca'
+  | 'reglas'
+  | 'usuarios'
+  | 'auditoria'
+  | 'privacidad'
+  | 'configuracion';
+
 export interface RoleDefinition {
   code: RoleCode;
   name: string;
@@ -26,6 +51,8 @@ export interface RoleDefinition {
   canManageUsers: boolean;
   canCloseREM: boolean;
   canViewClinicalDetail: boolean;
+  allowedModules?: AllowedModuleKey[];
+  isCustomized?: boolean;
 }
 
 export interface UserAccount {

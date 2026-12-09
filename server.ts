@@ -48,12 +48,14 @@ import {
   computeSsoUserId,
   getSsoSessionCookie,
   mapSsoRoleToPscvRole,
-  resolveSsoConfig,
+  resolveRuntimeSsoConfig,
   setSsoSessionCookie,
+  signIncomingSsoJwt,
   signLocalSessionJwt,
   SSO_SESSION_TTL_SECONDS,
   SsoJtiReplayGuard,
   SsoSessionClaims,
+  SsoTokenPayload,
   verifyIncomingSsoJwt,
   verifyLocalSessionJwt,
 } from './src/server/sso';
@@ -78,6 +80,13 @@ import {
   validateWorkspaceScope,
 } from './src/shared/accessScope';
 import { ROLES_CATALOG } from './src/shared/roles';
+import {
+  ALL_MODULE_KEYS,
+  buildEffectiveRoleDefinition,
+  mergeRolesCatalog,
+  RoleOverrideRecord,
+  sanitizeAllowedModules,
+} from './src/shared/roleAccess';
 import { addDaysIso, computeCkdEpi2021, computeExamValidity, evaluateLabClinicalStatus } from './src/shared/rulesEngine';
 import {
   isSafeHttpsUrl,
@@ -105,8 +114,171 @@ import {
 } from './src/shared/types';
 
 const deploymentConfig = resolveDeploymentConfig();
-const ssoConfig = resolveSsoConfig();
+const { config: ssoConfig, isSimulatedDev: ssoDevSimulator } = resolveRuntimeSsoConfig();
+if (ssoDevSimulator) {
+  console.info(
+    `[PSCV SSO] Modo Simulador APLoginTotal activo (sistema=${ssoConfig?.systemCode}, entorno desarrollo).`
+  );
+} else if (!ssoConfig) {
+  console.info(
+    '[PSCV SSO] Integración APLoginTotal inactiva (JWT_SECRET / SSO_SYSTEM_CODE no configurados). Operando con autenticación local.'
+  );
+}
 const ssoReplayGuard = new SsoJtiReplayGuard();
+
+interface SimulatedSsoProfile {
+  id: string;
+  label: string;
+  rut: string;
+  nombres: string;
+  apellidos: string;
+  correo: string;
+  rol: string;
+  servicioNombre: string;
+  cargoEnServicio: string;
+  unidad: string;
+  planta: string;
+  calidad: string;
+  grado: string;
+  ley: string;
+}
+
+const SIMULATED_SSO_PROFILES: SimulatedSsoProfile[] = [
+  {
+    id: 'admin',
+    label: 'Administrador Institucional (TI)',
+    rut: '16.482.910-4',
+    nombres: 'Cristian',
+    apellidos: 'Pardo Rivero',
+    correo: 'admin.tic@hospitalcurepto.demo',
+    rol: 'Administrador',
+    servicioNombre: 'Informática y Gestión Clínica',
+    cargoEnServicio: 'Encargado TI / Sistemas Clínicos',
+    unidad: 'Unidad de Informática',
+    planta: 'Profesional',
+    calidad: 'Contrata',
+    grado: '12',
+    ley: '18.834',
+  },
+  {
+    id: 'referente',
+    label: 'Referente PSCV',
+    rut: '15.231.440-2',
+    nombres: 'Carla Andrea',
+    apellidos: 'Muñoz Valenzuela',
+    correo: 'referente.pscv@hospitalcurepto.demo',
+    rol: 'Referente PSCV',
+    servicioNombre: 'Programa Salud Cardiovascular',
+    cargoEnServicio: 'Coordinadora PSCV',
+    unidad: 'Atención Abierta APS',
+    planta: 'Médico / Profesional',
+    calidad: 'Titular',
+    grado: '11',
+    ley: '19.664',
+  },
+  {
+    id: 'medico',
+    label: 'Médico PSCV',
+    rut: '17.104.882-K',
+    nombres: 'Rodrigo Ignacio',
+    apellidos: 'Fuentes Morales',
+    correo: 'medico.pscv@hospitalcurepto.demo',
+    rol: 'Médico',
+    servicioNombre: 'Policlínico Crónicos',
+    cargoEnServicio: 'Médico de Familia / APS',
+    unidad: 'Atención Abierta',
+    planta: 'Médico',
+    calidad: 'Contrata',
+    grado: '14',
+    ley: '19.664',
+  },
+  {
+    id: 'enfermeria',
+    label: 'Enfermería Territorial',
+    rut: '18.392.115-7',
+    nombres: 'Marcela Paz',
+    apellidos: 'Herrera Díaz',
+    correo: 'enfermera.urbano@hospitalcurepto.demo',
+    rol: 'Enfermería',
+    servicioNombre: 'Sector Urbano y Postas Rurales',
+    cargoEnServicio: 'Enfermera Clínica PSCV',
+    unidad: 'Enfermería APS',
+    planta: 'Profesional',
+    calidad: 'Planta',
+    grado: '14',
+    ley: '18.834',
+  },
+  {
+    id: 'farmacia',
+    label: 'Químico Farmacéutico (FOFAR)',
+    rut: '17.855.301-9',
+    nombres: 'Daniela Alejandra',
+    apellidos: 'Rojas Contreras',
+    correo: 'qf.fofar@hospitalcurepto.demo',
+    rol: 'Químico Farmacéutico',
+    servicioNombre: 'Farmacia y FOFAR',
+    cargoEnServicio: 'Químico Farmacéutico Encargada FOFAR',
+    unidad: 'Farmacia Asistencial',
+    planta: 'Profesional',
+    calidad: 'Contrata',
+    grado: '13',
+    ley: '18.834',
+  },
+  {
+    id: 'some',
+    label: 'SOME / Admisión y Agenda',
+    rut: '14.912.608-3',
+    nombres: 'Patricia Elena',
+    apellidos: 'Valdés Sepúlveda',
+    correo: 'some.agenda@hospitalcurepto.demo',
+    rol: 'SOME',
+    servicioNombre: 'SOME y Gestión de Citas',
+    cargoEnServicio: 'Administrativo de Agenda',
+    unidad: 'SOME',
+    planta: 'Administrativo',
+    calidad: 'Planta',
+    grado: '16',
+    ley: '18.834',
+  },
+  {
+    id: 'estadistica',
+    label: 'Estadística / REM DEIS',
+    rut: '15.778.412-1',
+    nombres: 'Lorena Beatriz',
+    apellidos: 'Campos Araya',
+    correo: 'estadistica.deis@hospitalcurepto.demo',
+    rol: 'Estadística',
+    servicioNombre: 'Unidad de Estadística e Información',
+    cargoEnServicio: 'Encargada REM-P / DEIS',
+    unidad: 'Estadística',
+    planta: 'Técnico / Profesional',
+    calidad: 'Planta',
+    grado: '15',
+    ley: '18.834',
+  },
+  {
+    id: 'auditor',
+    label: 'Auditor / Oficial de Privacidad',
+    rut: '13.604.229-8',
+    nombres: 'Mauricio Hernán',
+    apellidos: 'Silva Paredes',
+    correo: 'auditor.calidad@hospitalcurepto.demo',
+    rol: 'Auditor',
+    servicioNombre: 'Auditoría Interna y Seguridad',
+    cargoEnServicio: 'Auditor Clínico y Ley 21.719',
+    unidad: 'Calidad y Seguridad del Paciente',
+    planta: 'Profesional',
+    calidad: 'Contrata',
+    grado: '11',
+    ley: '18.834',
+  },
+];
+
+function isCrossSiteIframeRequest(req: Request): boolean {
+  if (!ssoDevSimulator) return false;
+  const proto = (req.header('x-forwarded-proto') || req.protocol || '').toLowerCase();
+  return proto === 'https' || req.secure;
+}
 
 const app = express();
 app.disable('x-powered-by');
@@ -151,13 +323,15 @@ function getSecurityPostureSummary() {
 // P1/P2/P3/P4: Defensive HTTP security headers + zero external font/CDN CSP + strict CORS enforcement on all methods
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (deploymentConfig.enableHsts) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
   if (process.env.NODE_ENV === 'production') {
+    if (process.env.ALLOW_IFRAME_PREVIEW !== 'true') {
+      res.setHeader('X-Frame-Options', 'DENY');
+    }
     res.setHeader(
       'Content-Security-Policy',
       "default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self';"
@@ -336,8 +510,76 @@ app.get('/api/auth/status', (_req, res) => {
     institutionName: state.institutions[0]?.name || 'Hospital de Curepto',
     deploymentProfile: deploymentConfig.profile,
     offlineIntranetMode: deploymentConfig.offlineIntranetMode,
-    ssoEnabled: true,
-    portalUrl: ssoConfig.portalUrl,
+    ssoEnabled: Boolean(ssoConfig),
+    ssoSimulatorEnabled: ssoDevSimulator,
+    ssoSystemCode: ssoConfig?.systemCode ?? null,
+    ssoSimulatorProfiles: ssoDevSimulator
+      ? SIMULATED_SSO_PROFILES.map((p) => ({
+          id: p.id,
+          label: p.label,
+          fullName: `${p.nombres} ${p.apellidos}`,
+          rut: p.rut,
+          rol: p.rol,
+          servicio: p.servicioNombre,
+        }))
+      : [],
+    portalUrl: ssoDevSimulator ? null : (ssoConfig?.portalUrl ?? null),
+  });
+});
+
+// Simulador de desarrollo del Portal APLoginTotal (deshabilitado completamente en producción)
+app.post('/api/auth/sso/simulate', (req, res) => {
+  if (!ssoDevSimulator || !ssoConfig || process.env.NODE_ENV === 'production') {
+    res.status(404).json({ error: 'Simulador SSO no disponible en este entorno.' });
+    return;
+  }
+  const profileId = typeof req.body?.profileId === 'string' ? req.body.profileId.trim() : 'admin';
+  const profile = SIMULATED_SSO_PROFILES.find((p) => p.id === profileId) || SIMULATED_SSO_PROFILES[0];
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payload: SsoTokenPayload = {
+    jti: crypto.randomUUID(),
+    rut: profile.rut,
+    nombres: profile.nombres,
+    apellidos: profile.apellidos,
+    correo: profile.correo,
+    sistema: ssoConfig.systemCode,
+    rol: profile.rol,
+    servicios: [
+      {
+        servicio_id: 1,
+        servicio_nombre: profile.servicioNombre,
+        cargo_en_servicio: profile.cargoEnServicio,
+        es_titular: true,
+      },
+    ],
+    servicio_titular: {
+      servicio_id: 1,
+      servicio_nombre: profile.servicioNombre,
+      cargo_en_servicio: profile.cargoEnServicio,
+      es_titular: true,
+    },
+    datos_contractuales: {
+      establecimiento: 'Hospital de Curepto',
+      unidad: profile.unidad,
+      planta: profile.planta,
+      calidad: profile.calidad,
+      grado: profile.grado,
+      ley: profile.ley,
+    },
+    iat: nowSec,
+    exp: nowSec + 60,
+  };
+  const jwtToken = signIncomingSsoJwt(payload, ssoConfig);
+  res.json({
+    ok: true,
+    callbackUrl: `/api/auth/sso?token=${encodeURIComponent(jwtToken)}`,
+    systemCode: ssoConfig.systemCode,
+    profile: {
+      id: profile.id,
+      label: profile.label,
+      fullName: `${profile.nombres} ${profile.apellidos}`,
+      rol: profile.rol,
+    },
   });
 });
 
@@ -394,7 +636,7 @@ app.post('/api/auth/claim-admin', authLimiter, (req, res) => {
     token,
     expiresAt,
     user: adminUser,
-    roleDef: ROLES_CATALOG[adminUser.roleCode],
+    roleDef: buildEffectiveRoleDefinition(adminUser.roleCode, state.roleOverrides?.[adminUser.roleCode]),
   });
 });
 
@@ -536,7 +778,7 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
     token,
     expiresAt,
     user,
-    roleDef: ROLES_CATALOG[user.roleCode],
+    roleDef: buildEffectiveRoleDefinition(user.roleCode, state.roleOverrides?.[user.roleCode]),
   });
 });
 
@@ -643,7 +885,7 @@ app.post('/api/auth/mfa/verify', authLimiter, (req, res) => {
     token,
     expiresAt,
     user,
-    roleDef: ROLES_CATALOG[user.roleCode],
+    roleDef: buildEffectiveRoleDefinition(user.roleCode, state.roleOverrides?.[user.roleCode]),
   });
 });
 
@@ -671,6 +913,14 @@ function resolveUserFromSsoClaims(claims: SsoSessionClaims): UserAccount {
 app.get('/api/auth/sso', (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   res.setHeader('Pragma', 'no-cache');
+
+  if (!ssoConfig) {
+    res.status(503).json({
+      error: 'La integración SSO (APLoginTotal) no está configurada en este entorno.',
+      code: 'SSO_NOT_CONFIGURED',
+    });
+    return;
+  }
 
   const rawToken = typeof req.query.token === 'string' ? req.query.token : '';
   const verification = verifyIncomingSsoJwt(rawToken, ssoConfig);
@@ -712,7 +962,9 @@ app.get('/api/auth/sso', (req, res) => {
   };
 
   const sessionJwt = signLocalSessionJwt(sessionClaims, ssoConfig);
-  setSsoSessionCookie(res, sessionJwt, ssoConfig);
+  setSsoSessionCookie(res, sessionJwt, ssoConfig, {
+    crossSiteIframe: isCrossSiteIframeRequest(req),
+  });
 
   const resolvedUser = resolveUserFromSsoClaims(sessionClaims);
   repo.appendAudit({
@@ -720,7 +972,9 @@ app.get('/api/auth/sso', (req, res) => {
     actionType: 'LOGIN_SESION',
     entityType: 'AuthSession',
     entityId: resolvedUser.id,
-    reason: `Inicio de sesión SSO vía APLoginTotal (rol=${payload.rol} -> ${roleCode}, jti=${payload.jti})`,
+    reason: ssoDevSimulator
+      ? `Inicio de sesión SSO simulado (APLoginTotal · rol=${payload.rol} -> ${roleCode}, jti=${payload.jti})`
+      : `Inicio de sesión SSO vía APLoginTotal (rol=${payload.rol} -> ${roleCode}, jti=${payload.jti})`,
     ...getRequestMeta(req),
   });
 
@@ -729,7 +983,7 @@ app.get('/api/auth/sso', (req, res) => {
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  const ssoClaims = verifyLocalSessionJwt(getSsoSessionCookie(req), ssoConfig);
+  const ssoClaims = ssoConfig ? verifyLocalSessionJwt(getSsoSessionCookie(req), ssoConfig) : null;
   const bearerToken = extractBearerToken(req);
   const verifiedBearer = sessionManager.verifyToken(bearerToken, (uid) => repo.getUserById(uid));
 
@@ -751,25 +1005,31 @@ app.post('/api/auth/logout', (req, res) => {
   }
 
   sessionManager.revokeToken(bearerToken);
-  clearSsoSessionCookie(res, ssoConfig);
+  if (ssoConfig) {
+    clearSsoSessionCookie(res, ssoConfig, {
+      crossSiteIframe: isCrossSiteIframeRequest(req),
+    });
+  }
 
+  const effectiveRedirectUrl = ssoConfig && !ssoDevSimulator ? ssoConfig.portalUrl : null;
   const acceptsHtml = (req.header('accept') || '').includes('text/html');
-  if (acceptsHtml && !req.is('application/json')) {
-    res.redirect(302, ssoConfig.portalUrl);
+  if (effectiveRedirectUrl && acceptsHtml && !req.is('application/json')) {
+    res.redirect(302, effectiveRedirectUrl);
     return;
   }
-  res.json({ ok: true, redirectUrl: ssoConfig.portalUrl });
+  res.json({ ok: true, redirectUrl: effectiveRedirectUrl });
 });
 
 // Middleware: Enforce signed HttpOnly SSO session cookie OR cryptographic Bearer session on every remaining /api/* route
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   const meta = getRequestMeta(req);
-  const ssoCookie = getSsoSessionCookie(req);
-  const ssoClaims = verifyLocalSessionJwt(ssoCookie, ssoConfig);
+  const ssoCookie = ssoConfig ? getSsoSessionCookie(req) : null;
+  const ssoClaims = ssoConfig ? verifyLocalSessionJwt(ssoCookie, ssoConfig) : null;
 
   if (ssoClaims) {
     const activeUser = resolveUserFromSsoClaims(ssoClaims);
-    const roleDef = ROLES_CATALOG[activeUser.roleCode as RoleCode] || ROLES_CATALOG.CONSULTA_AUTORIZADA;
+    const effectiveRoles = mergeRolesCatalog(repo.getState().roleOverrides);
+    const roleDef = effectiveRoles[activeUser.roleCode as RoleCode] || effectiveRoles.CONSULTA_AUTORIZADA;
     (req as unknown as AuthedRequest).activeUser = activeUser;
     (req as unknown as AuthedRequest).roleDef = roleDef;
     (req as unknown as AuthedRequest).sessionId = ssoClaims.sid;
@@ -786,13 +1046,14 @@ app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   });
   if (!verified) {
     res.status(401).json({
-      error: 'Autenticación requerida o sesión expirada. Inicie sesión en el portal institucional.',
+      error: 'Autenticación requerida o sesión expirada. Inicie sesión nuevamente.',
       code: 'AUTH_REQUIRED',
-      portalUrl: ssoConfig.portalUrl,
+      ...(ssoConfig && !ssoDevSimulator ? { portalUrl: ssoConfig.portalUrl } : {}),
     });
     return;
   }
-  const roleDef = ROLES_CATALOG[verified.user.roleCode as RoleCode];
+  const effectiveRoles = mergeRolesCatalog(repo.getState().roleOverrides);
+  const roleDef = effectiveRoles[verified.user.roleCode as RoleCode] || effectiveRoles.CONSULTA_AUTORIZADA;
   (req as unknown as AuthedRequest).activeUser = verified.user;
   (req as unknown as AuthedRequest).roleDef = roleDef;
   (req as unknown as AuthedRequest).sessionId = verified.sid;
@@ -819,7 +1080,8 @@ app.get('/api/auth/me', (req, res) => {
           servicios: authed.ssoSession.servicios,
           servicio_titular: authed.ssoSession.servicio_titular,
           datos_contractuales: authed.ssoSession.datos_contractuales,
-          portalUrl: ssoConfig.portalUrl,
+          portalUrl: ssoDevSimulator ? undefined : ssoConfig?.portalUrl,
+          simulated: ssoDevSimulator,
         }
       : null,
   });
@@ -1297,7 +1559,7 @@ app.get('/api/bootstrap', (req, res) => {
     defaultCutDate: state.defaultCutDate,
     activeUser: authed.activeUser,
     roleDef: authed.roleDef,
-    rolesCatalog: ROLES_CATALOG,
+    rolesCatalog: mergeRolesCatalog(state.roleOverrides),
     institutions: scopedInstitutions,
     sectors: scopedSectors,
     users: scopedUsers,
@@ -3731,11 +3993,14 @@ app.post(
   }
 );
 
+const VALID_ROLE_CODES = Object.keys(ROLES_CATALOG) as [RoleCode, ...RoleCode[]];
+
 const userPatchSchema = z.object({
   isActive: z.boolean().optional(),
   mfaEnabled: z.boolean().optional(),
   resetMfa: z.boolean().optional(),
   sectorId: z.string().max(80).nullable().optional(),
+  roleCode: z.enum(VALID_ROLE_CODES).optional(),
 });
 
 app.patch(
@@ -3776,13 +4041,54 @@ app.patch(
       }
     }
 
-    const prev = { isActive: targetUser.isActive, mfaEnabled: targetUser.mfaEnabled, sectorId: targetUser.sectorId };
+    if (parsed.data.roleCode && parsed.data.roleCode !== targetUser.roleCode) {
+      if (
+        (parsed.data.roleCode === 'ADMIN_INSTITUCIONAL' || targetUser.roleCode === 'ADMIN_INSTITUCIONAL') &&
+        authed.activeUser.roleCode !== 'ADMIN_INSTITUCIONAL'
+      ) {
+        res.status(403).json({
+          error: 'Solo un Administrador Institucional puede asignar o modificar cuentas de Administrador Institucional.',
+        });
+        return;
+      }
+      if (targetUser.roleCode === 'ADMIN_INSTITUCIONAL' && targetUser.isActive) {
+        const otherActiveAdmins = state.users.filter(
+          (u) => u.id !== targetUser.id && u.roleCode === 'ADMIN_INSTITUCIONAL' && u.isActive
+        );
+        if (otherActiveAdmins.length === 0) {
+          res.status(400).json({
+            error: 'No se puede cambiar el rol del último Administrador Institucional activo del sistema.',
+          });
+          return;
+        }
+      }
+      const nextSector = parsed.data.sectorId !== undefined ? parsed.data.sectorId : targetUser.sectorId;
+      if (
+        hasNetworkScope({ roleCode: parsed.data.roleCode, sectorId: nextSector }) &&
+        !hasNetworkScope(authed.activeUser)
+      ) {
+        res.status(403).json({
+          error: 'Acceso denegado: no puede asignar un rol con alcance de red superior a su propio alcance.',
+        });
+        return;
+      }
+    }
+
+    const prev = {
+      isActive: targetUser.isActive,
+      mfaEnabled: targetUser.mfaEnabled,
+      sectorId: targetUser.sectorId,
+      roleCode: targetUser.roleCode,
+    };
     if (typeof parsed.data.isActive === 'boolean') {
       targetUser.isActive = parsed.data.isActive;
       if (!targetUser.isActive) {
         targetUser.sessionVersion = (targetUser.sessionVersion ?? 1) + 1;
         sessionManager.revokeAllForUser(targetUser.id);
       }
+    }
+    if (parsed.data.roleCode && parsed.data.roleCode !== targetUser.roleCode) {
+      targetUser.roleCode = parsed.data.roleCode;
     }
     if (parsed.data.resetMfa) {
       state.mfaSecrets = state.mfaSecrets || {};
@@ -3824,14 +4130,167 @@ app.patch(
         isActive: targetUser.isActive,
         mfaEnabled: targetUser.mfaEnabled,
         sectorId: targetUser.sectorId,
+        roleCode: targetUser.roleCode,
         mfaReset: Boolean(parsed.data.resetMfa),
       },
       reason: parsed.data.resetMfa
         ? 'Restablecimiento administrativo de segundo factor TOTP (MFA) y revocación de sesiones'
-        : 'Actualización de estado o MFA de usuario institucional',
+        : 'Actualización de rol, estado o MFA de usuario institucional',
       ...authed.reqMeta,
     });
     res.json({ user: targetUser });
+  }
+);
+
+const ALLOWED_MODULE_ENUM = ALL_MODULE_KEYS as [string, ...string[]];
+
+const roleUpdateSchema = z.object({
+  description: z.string().trim().min(5).max(300).optional(),
+  canEditClinical: z.boolean().optional(),
+  canManageAppointments: z.boolean().optional(),
+  canExportNominal: z.boolean().optional(),
+  canManageRules: z.boolean().optional(),
+  canImportData: z.boolean().optional(),
+  canViewAudit: z.boolean().optional(),
+  canManageUsers: z.boolean().optional(),
+  canCloseREM: z.boolean().optional(),
+  canViewClinicalDetail: z.boolean().optional(),
+  allowedModules: z.array(z.enum(ALLOWED_MODULE_ENUM)).min(1).max(40).optional(),
+});
+
+app.patch(
+  '/api/roles/:code',
+  requirePerm((r) => r.canManageUsers),
+  (req, res) => {
+    const rawCode = String(req.params.code || '').trim();
+    if (!Object.prototype.hasOwnProperty.call(ROLES_CATALOG, rawCode)) {
+      res.status(404).json({ error: 'Perfil de rol no encontrado.' });
+      return;
+    }
+    const roleCode = rawCode as RoleCode;
+    const parsed = roleUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Parámetros de configuración del perfil de rol inválidos.' });
+      return;
+    }
+
+    const authed = req as unknown as AuthedRequest;
+    const state = repo.getState();
+    const prevEffective = buildEffectiveRoleDefinition(roleCode, state.roleOverrides?.[roleCode]);
+
+    if (roleCode === 'ADMIN_INSTITUCIONAL' && authed.activeUser.roleCode !== 'ADMIN_INSTITUCIONAL') {
+      res.status(403).json({
+        error: 'Solo un Administrador Institucional puede modificar el perfil de Administrador Institucional.',
+      });
+      return;
+    }
+    if (
+      typeof parsed.data.canManageUsers === 'boolean' &&
+      parsed.data.canManageUsers !== prevEffective.canManageUsers &&
+      authed.activeUser.roleCode !== 'ADMIN_INSTITUCIONAL'
+    ) {
+      res.status(403).json({
+        error: 'Solo un Administrador Institucional puede otorgar o revocar el permiso de administración de usuarios y roles.',
+      });
+      return;
+    }
+
+    state.roleOverrides = state.roleOverrides || {};
+    const currentOverride: RoleOverrideRecord = { ...(state.roleOverrides[roleCode] || {}) };
+    if (typeof parsed.data.description === 'string') currentOverride.description = parsed.data.description;
+    if (typeof parsed.data.canEditClinical === 'boolean') currentOverride.canEditClinical = parsed.data.canEditClinical;
+    if (typeof parsed.data.canManageAppointments === 'boolean')
+      currentOverride.canManageAppointments = parsed.data.canManageAppointments;
+    if (typeof parsed.data.canExportNominal === 'boolean')
+      currentOverride.canExportNominal = parsed.data.canExportNominal;
+    if (typeof parsed.data.canManageRules === 'boolean') currentOverride.canManageRules = parsed.data.canManageRules;
+    if (typeof parsed.data.canImportData === 'boolean') currentOverride.canImportData = parsed.data.canImportData;
+    if (typeof parsed.data.canViewAudit === 'boolean') currentOverride.canViewAudit = parsed.data.canViewAudit;
+    if (typeof parsed.data.canManageUsers === 'boolean') currentOverride.canManageUsers = parsed.data.canManageUsers;
+    if (typeof parsed.data.canCloseREM === 'boolean') currentOverride.canCloseREM = parsed.data.canCloseREM;
+    if (typeof parsed.data.canViewClinicalDetail === 'boolean')
+      currentOverride.canViewClinicalDetail = parsed.data.canViewClinicalDetail;
+    if (Array.isArray(parsed.data.allowedModules)) {
+      currentOverride.allowedModules = sanitizeAllowedModules(roleCode, parsed.data.allowedModules);
+    }
+
+    const nextEffective = buildEffectiveRoleDefinition(roleCode, currentOverride);
+    if (!nextEffective.isCustomized) {
+      delete state.roleOverrides[roleCode];
+    } else {
+      state.roleOverrides[roleCode] = {
+        description: nextEffective.description,
+        canEditClinical: nextEffective.canEditClinical,
+        canManageAppointments: nextEffective.canManageAppointments,
+        canExportNominal: nextEffective.canExportNominal,
+        canManageRules: nextEffective.canManageRules,
+        canImportData: nextEffective.canImportData,
+        canViewAudit: nextEffective.canViewAudit,
+        canManageUsers: nextEffective.canManageUsers,
+        canCloseREM: nextEffective.canCloseREM,
+        canViewClinicalDetail: nextEffective.canViewClinicalDetail,
+        allowedModules: nextEffective.allowedModules,
+      };
+    }
+
+    repo.save();
+    repo.appendAudit({
+      user: authed.activeUser,
+      actionType: 'ACTUALIZACION_PERFIL_ROL',
+      entityType: 'RoleDefinition',
+      entityId: roleCode,
+      previousState: prevEffective,
+      newState: nextEffective,
+      reason: `Configuración de perfil RBAC y acceso a módulos para rol ${nextEffective.name}`,
+      ...authed.reqMeta,
+    });
+
+    res.json({
+      role: nextEffective,
+      rolesCatalog: mergeRolesCatalog(state.roleOverrides),
+    });
+  }
+);
+
+app.post(
+  '/api/roles/:code/reset',
+  requirePerm((r) => r.canManageUsers),
+  (req, res) => {
+    const rawCode = String(req.params.code || '').trim();
+    if (!Object.prototype.hasOwnProperty.call(ROLES_CATALOG, rawCode)) {
+      res.status(404).json({ error: 'Perfil de rol no encontrado.' });
+      return;
+    }
+    const roleCode = rawCode as RoleCode;
+    const authed = req as unknown as AuthedRequest;
+    if (roleCode === 'ADMIN_INSTITUCIONAL' && authed.activeUser.roleCode !== 'ADMIN_INSTITUCIONAL') {
+      res.status(403).json({
+        error: 'Solo un Administrador Institucional puede restaurar el perfil de Administrador Institucional.',
+      });
+      return;
+    }
+    const state = repo.getState();
+    const prevEffective = buildEffectiveRoleDefinition(roleCode, state.roleOverrides?.[roleCode]);
+    if (state.roleOverrides) {
+      delete state.roleOverrides[roleCode];
+    }
+    const nextEffective = buildEffectiveRoleDefinition(roleCode, null);
+    repo.save();
+    repo.appendAudit({
+      user: authed.activeUser,
+      actionType: 'RESTAURACION_PERFIL_ROL',
+      entityType: 'RoleDefinition',
+      entityId: roleCode,
+      previousState: prevEffective,
+      newState: nextEffective,
+      reason: `Restauración de perfil RBAC y módulos predeterminados para rol ${nextEffective.name}`,
+      ...authed.reqMeta,
+    });
+
+    res.json({
+      role: nextEffective,
+      rolesCatalog: mergeRolesCatalog(state.roleOverrides),
+    });
   }
 );
 
@@ -4906,14 +5365,16 @@ async function startServer() {
 
   const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve('dist'));
   if (isProd) {
-    // Sirve assets estáticos (JS/CSS/fuentes/imágenes) pero exige sesión SSO válida en vistas HTML
+    // Sirve assets estáticos (JS/CSS/fuentes/imágenes); si SSO está habilitado exige sesión SSO en vistas HTML
     app.use(express.static(path.resolve('dist'), { index: false }));
     app.get('*', (req, res) => {
-      const ssoClaims = verifyLocalSessionJwt(getSsoSessionCookie(req), ssoConfig);
-      if (!ssoClaims) {
-        res.setHeader('Cache-Control', 'no-store');
-        res.redirect(302, ssoConfig.portalUrl);
-        return;
+      if (ssoConfig) {
+        const ssoClaims = verifyLocalSessionJwt(getSsoSessionCookie(req), ssoConfig);
+        if (!ssoClaims) {
+          res.setHeader('Cache-Control', 'no-store');
+          res.redirect(302, ssoConfig.portalUrl);
+          return;
+        }
       }
       res.setHeader('Cache-Control', 'no-store');
       res.sendFile(path.resolve('dist/index.html'));
@@ -4921,7 +5382,7 @@ async function startServer() {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);

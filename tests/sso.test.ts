@@ -2,7 +2,10 @@ import crypto from 'crypto';
 import { describe, expect, it } from 'vitest';
 import {
   mapSsoRoleToPscvRole,
+  resolveOptionalSsoConfig,
+  resolveRuntimeSsoConfig,
   resolveSsoConfig,
+  signIncomingSsoJwt,
   signLocalSessionJwt,
   SsoConfig,
   SsoJtiReplayGuard,
@@ -67,6 +70,8 @@ describe('SSO Validator (APLoginTotal HS256)', () => {
   it('falla al iniciar si falta JWT_SECRET o SSO_SYSTEM_CODE', () => {
     expect(() => resolveSsoConfig({ SSO_SYSTEM_CODE: 'Pscv' })).toThrow(/JWT_SECRET/);
     expect(() => resolveSsoConfig({ JWT_SECRET: 'HospitalCurepto_SecretSSOKey_2026!' })).toThrow(/SSO_SYSTEM_CODE/);
+    expect(resolveOptionalSsoConfig({})).toBeNull();
+    expect(() => resolveOptionalSsoConfig({ SSO_REQUIRED: 'true' })).toThrow(/JWT_SECRET/);
   });
 
   it('limpia comillas accidentales en variables de entorno', () => {
@@ -168,5 +173,34 @@ describe('SSO Validator (APLoginTotal HS256)', () => {
     const verified = verifyLocalSessionJwt(sessionJwt, TEST_CONFIG, nowMs);
     expect(verified?.uid).toBe('sso-123');
     expect(verified?.roleCode).toBe('ADMIN_INSTITUCIONAL');
+  });
+
+  it('activa simulador SSO solo en desarrollo cuando faltan variables de entorno y firma JWT válido', () => {
+    const devRuntime = resolveRuntimeSsoConfig({ NODE_ENV: 'development' });
+    expect(devRuntime.isSimulatedDev).toBe(true);
+    expect(devRuntime.config).not.toBeNull();
+    expect(devRuntime.config?.systemCode).toBe('Pscv');
+
+    const prodRuntime = resolveRuntimeSsoConfig({ NODE_ENV: 'production' });
+    expect(prodRuntime.isSimulatedDev).toBe(false);
+    expect(prodRuntime.config).toBeNull();
+
+    const realRuntime = resolveRuntimeSsoConfig({
+      NODE_ENV: 'development',
+      JWT_SECRET: TEST_CONFIG.jwtSecret,
+      SSO_SYSTEM_CODE: 'Pscv',
+    });
+    expect(realRuntime.isSimulatedDev).toBe(false);
+    expect(realRuntime.config?.jwtSecret).toBe(TEST_CONFIG.jwtSecret);
+
+    const nowMs = Date.now();
+    const nowSec = Math.floor(nowMs / 1000);
+    const simulatedJwt = signIncomingSsoJwt(validPayload(nowSec), devRuntime.config!);
+    const verified = verifyIncomingSsoJwt(simulatedJwt, devRuntime.config!, nowMs);
+    expect(verified.ok).toBe(true);
+    if (verified.ok) {
+      expect(verified.payload.rut).toBe('12.345.678-9');
+      expect(verified.payload.sistema).toBe('Pscv');
+    }
   });
 });
