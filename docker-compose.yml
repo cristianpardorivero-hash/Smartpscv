@@ -1,0 +1,25 @@
+services:
+  smartpscv:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: smartpscv_container
+    restart: always
+    ports:
+      - "3004:3004"
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    environment:
+      - NODE_ENV=production
+      - PORT=3004
+      - BIND_HOST=0.0.0.0
+      - NODE_TLS_REJECT_UNAUTHORIZED=0
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - smartpscv_data:/app/data
+
+volumes:
+  smartpscv_data:

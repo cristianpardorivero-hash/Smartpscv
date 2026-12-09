@@ -4,7 +4,6 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import zlib from 'zlib';
-import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
 import { PscvRepository } from './src/server/repository';
 import {
@@ -42,6 +41,22 @@ import {
   resolveAuditHmacKey,
   resolveDeploymentConfig,
 } from './src/server/deploymentProfile';
+import {
+  buildPortalErrorUrl,
+  buildSsoUserAccount,
+  clearSsoSessionCookie,
+  computeSsoUserId,
+  getSsoSessionCookie,
+  mapSsoRoleToPscvRole,
+  resolveSsoConfig,
+  setSsoSessionCookie,
+  signLocalSessionJwt,
+  SSO_SESSION_TTL_SECONDS,
+  SsoJtiReplayGuard,
+  SsoSessionClaims,
+  verifyIncomingSsoJwt,
+  verifyLocalSessionJwt,
+} from './src/server/sso';
 import { addChileanBusinessDaysIso, computeCsirtDeadlines } from './src/shared/chileanGovernance';
 import { projectPatientForSome } from './src/shared/somePrivacy';
 import { executeNominalImport, ImportPolicyError } from './src/server/importProcessor';
@@ -90,6 +105,8 @@ import {
 } from './src/shared/types';
 
 const deploymentConfig = resolveDeploymentConfig();
+const ssoConfig = resolveSsoConfig();
+const ssoReplayGuard = new SsoJtiReplayGuard();
 
 const app = express();
 app.disable('x-powered-by');
@@ -134,7 +151,8 @@ function getSecurityPostureSummary() {
 // P1/P2/P3/P4: Defensive HTTP security headers + zero external font/CDN CSP + strict CORS enforcement on all methods
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   if (deploymentConfig.enableHsts) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -207,6 +225,7 @@ interface AuthedRequest extends Request {
   roleDef: RoleDefinition;
   sessionId: string;
   sessionExpiresAt: string;
+  ssoSession?: SsoSessionClaims;
   reqMeta: {
     ipAddress: string;
     userAgent: string;
@@ -317,6 +336,8 @@ app.get('/api/auth/status', (_req, res) => {
     institutionName: state.institutions[0]?.name || 'Hospital de Curepto',
     deploymentProfile: deploymentConfig.profile,
     offlineIntranetMode: deploymentConfig.offlineIntranetMode,
+    ssoEnabled: true,
+    portalUrl: ssoConfig.portalUrl,
   });
 });
 
@@ -626,34 +647,148 @@ app.post('/api/auth/mfa/verify', authLimiter, (req, res) => {
   });
 });
 
+function resolveUserFromSsoClaims(claims: SsoSessionClaims): UserAccount {
+  const state = repo.getState();
+  const defaultInstId = state.institutions[0]?.id || 'inst-curepto';
+  const existing =
+    repo.getUserById(claims.uid) ||
+    (claims.correo
+      ? state.users.find((u) => u.email.trim().toLowerCase() === claims.correo.trim().toLowerCase())
+      : undefined);
+
+  if (existing) {
+    return {
+      ...existing,
+      fullName: `${claims.nombres} ${claims.apellidos}`.trim() || existing.fullName,
+      roleCode: claims.roleCode,
+      isActive: true,
+    };
+  }
+  return buildSsoUserAccount(claims, defaultInstId);
+}
+
+// Endpoint receptor SSO (APLoginTotal -> /api/auth/sso?token=<JWT>)
+app.get('/api/auth/sso', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  res.setHeader('Pragma', 'no-cache');
+
+  const rawToken = typeof req.query.token === 'string' ? req.query.token : '';
+  const verification = verifyIncomingSsoJwt(rawToken, ssoConfig);
+  if (!verification.ok) {
+    console.warn(`[PSCV SSO] Token rechazado: ${verification.reason}`);
+    res.redirect(302, buildPortalErrorUrl(ssoConfig.portalUrl, 'sso_invalido'));
+    return;
+  }
+
+  const { payload } = verification;
+  if (!ssoReplayGuard.consume(payload.jti, payload.exp)) {
+    console.warn(`[PSCV SSO] Intento de reutilización (replay) de jti=${payload.jti}`);
+    res.redirect(302, buildPortalErrorUrl(ssoConfig.portalUrl, 'sso_invalido'));
+    return;
+  }
+
+  const state = repo.getState();
+  const existingUser = payload.correo
+    ? state.users.find((u) => u.email.trim().toLowerCase() === payload.correo.trim().toLowerCase())
+    : undefined;
+  const uid = existingUser?.id || computeSsoUserId(payload.rut);
+  const roleCode = mapSsoRoleToPscvRole(payload.rol);
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  const sessionClaims: SsoSessionClaims = {
+    sid: crypto.randomUUID(),
+    uid,
+    rut: payload.rut,
+    nombres: payload.nombres,
+    apellidos: payload.apellidos,
+    correo: payload.correo,
+    rol: payload.rol,
+    roleCode,
+    servicios: payload.servicios,
+    servicio_titular: payload.servicio_titular,
+    datos_contractuales: payload.datos_contractuales,
+    iat: nowSec,
+    exp: nowSec + SSO_SESSION_TTL_SECONDS,
+  };
+
+  const sessionJwt = signLocalSessionJwt(sessionClaims, ssoConfig);
+  setSsoSessionCookie(res, sessionJwt, ssoConfig);
+
+  const resolvedUser = resolveUserFromSsoClaims(sessionClaims);
+  repo.appendAudit({
+    user: resolvedUser,
+    actionType: 'LOGIN_SESION',
+    entityType: 'AuthSession',
+    entityId: resolvedUser.id,
+    reason: `Inicio de sesión SSO vía APLoginTotal (rol=${payload.rol} -> ${roleCode}, jti=${payload.jti})`,
+    ...getRequestMeta(req),
+  });
+
+  // Limpia el token de la URL redirigiendo a la raíz de la aplicación
+  res.redirect(302, '/');
+});
+
 app.post('/api/auth/logout', (req, res) => {
-  const token = extractBearerToken(req);
-  const verified = sessionManager.verifyToken(token, (uid) => repo.getUserById(uid));
-  if (verified) {
+  const ssoClaims = verifyLocalSessionJwt(getSsoSessionCookie(req), ssoConfig);
+  const bearerToken = extractBearerToken(req);
+  const verifiedBearer = sessionManager.verifyToken(bearerToken, (uid) => repo.getUserById(uid));
+
+  const auditUser = ssoClaims
+    ? resolveUserFromSsoClaims(ssoClaims)
+    : verifiedBearer?.user || null;
+
+  if (auditUser) {
     repo.appendAudit({
-      user: verified.user,
+      user: auditUser,
       actionType: 'LOGOUT_SESION',
       entityType: 'AuthSession',
-      entityId: verified.user.id,
-      reason: 'Cierre de sesión explícito con revocación de token en servidor',
+      entityId: auditUser.id,
+      reason: ssoClaims
+        ? 'Cierre de sesión SSO explícito con limpieza de cookie HttpOnly'
+        : 'Cierre de sesión explícito con revocación de token en servidor',
       ...getRequestMeta(req),
     });
   }
-  sessionManager.revokeToken(token);
-  res.json({ ok: true });
+
+  sessionManager.revokeToken(bearerToken);
+  clearSsoSessionCookie(res, ssoConfig);
+
+  const acceptsHtml = (req.header('accept') || '').includes('text/html');
+  if (acceptsHtml && !req.is('application/json')) {
+    res.redirect(302, ssoConfig.portalUrl);
+    return;
+  }
+  res.json({ ok: true, redirectUrl: ssoConfig.portalUrl });
 });
 
-// Middleware: Enforce cryptographic Bearer session verification (+ client User-Agent binding) on every remaining /api/* route
+// Middleware: Enforce signed HttpOnly SSO session cookie OR cryptographic Bearer session on every remaining /api/* route
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
-  const token = extractBearerToken(req);
   const meta = getRequestMeta(req);
+  const ssoCookie = getSsoSessionCookie(req);
+  const ssoClaims = verifyLocalSessionJwt(ssoCookie, ssoConfig);
+
+  if (ssoClaims) {
+    const activeUser = resolveUserFromSsoClaims(ssoClaims);
+    const roleDef = ROLES_CATALOG[activeUser.roleCode as RoleCode] || ROLES_CATALOG.CONSULTA_AUTORIZADA;
+    (req as unknown as AuthedRequest).activeUser = activeUser;
+    (req as unknown as AuthedRequest).roleDef = roleDef;
+    (req as unknown as AuthedRequest).sessionId = ssoClaims.sid;
+    (req as unknown as AuthedRequest).sessionExpiresAt = new Date(ssoClaims.exp * 1000).toISOString();
+    (req as unknown as AuthedRequest).ssoSession = ssoClaims;
+    (req as unknown as AuthedRequest).reqMeta = meta;
+    next();
+    return;
+  }
+
+  const token = extractBearerToken(req);
   const verified = sessionManager.verifyToken(token, (uid) => repo.getUserById(uid), Date.now(), {
     userAgent: meta.userAgent,
   });
   if (!verified) {
     res.status(401).json({
-      error: 'Autenticación requerida o sesión expirada. Inicie sesión nuevamente.',
+      error: 'Autenticación requerida o sesión expirada. Inicie sesión en el portal institucional.',
       code: 'AUTH_REQUIRED',
+      portalUrl: ssoConfig.portalUrl,
     });
     return;
   }
@@ -662,7 +797,7 @@ app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   (req as unknown as AuthedRequest).roleDef = roleDef;
   (req as unknown as AuthedRequest).sessionId = verified.sid;
   (req as unknown as AuthedRequest).sessionExpiresAt = verified.expiresAt;
-  (req as unknown as AuthedRequest).reqMeta = getRequestMeta(req);
+  (req as unknown as AuthedRequest).reqMeta = meta;
   next();
 }, generalApiLimiter);
 
@@ -674,6 +809,19 @@ app.get('/api/auth/me', (req, res) => {
     roleDef: authed.roleDef,
     expiresAt: authed.sessionExpiresAt,
     mfaEnrolled: Boolean(mfaRec?.verified),
+    sso: authed.ssoSession
+      ? {
+          rut: authed.ssoSession.rut,
+          nombres: authed.ssoSession.nombres,
+          apellidos: authed.ssoSession.apellidos,
+          correo: authed.ssoSession.correo,
+          rol: authed.ssoSession.rol,
+          servicios: authed.ssoSession.servicios,
+          servicio_titular: authed.ssoSession.servicio_titular,
+          datos_contractuales: authed.ssoSession.datos_contractuales,
+          portalUrl: ssoConfig.portalUrl,
+        }
+      : null,
   });
 });
 
@@ -4758,11 +4906,20 @@ async function startServer() {
 
   const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve('dist'));
   if (isProd) {
-    app.use(express.static(path.resolve('dist')));
-    app.get('*', (_req, res) => {
+    // Sirve assets estáticos (JS/CSS/fuentes/imágenes) pero exige sesión SSO válida en vistas HTML
+    app.use(express.static(path.resolve('dist'), { index: false }));
+    app.get('*', (req, res) => {
+      const ssoClaims = verifyLocalSessionJwt(getSsoSessionCookie(req), ssoConfig);
+      if (!ssoClaims) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.redirect(302, ssoConfig.portalUrl);
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
       res.sendFile(path.resolve('dist/index.html'));
     });
   } else {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

@@ -77,6 +77,45 @@ export interface AuthStatusPayload {
   institutionName: string;
   deploymentProfile?: 'internet' | 'intranet';
   offlineIntranetMode?: boolean;
+  ssoEnabled?: boolean;
+  portalUrl?: string;
+}
+
+export interface SsoUserProfile {
+  rut: string;
+  nombres: string;
+  apellidos: string;
+  correo: string;
+  rol: string;
+  servicios: Array<{
+    servicio_id: number;
+    servicio_nombre: string;
+    cargo_en_servicio?: string;
+    es_titular?: boolean;
+  }>;
+  servicio_titular: {
+    servicio_id: number;
+    servicio_nombre: string;
+    cargo_en_servicio?: string;
+    es_titular?: boolean;
+  } | null;
+  datos_contractuales: {
+    establecimiento?: string;
+    unidad?: string;
+    planta?: string;
+    calidad?: string;
+    grado?: string;
+    ley?: string;
+  } | null;
+  portalUrl?: string;
+}
+
+export interface AuthMeResponse {
+  user: UserAccount;
+  roleDef: RoleDefinition;
+  expiresAt: string;
+  mfaEnrolled: boolean;
+  sso: SsoUserProfile | null;
 }
 
 export interface AuthSessionResponse {
@@ -118,7 +157,8 @@ function handleUnauthorizedIfNeeded(url: string, status: number) {
     url.startsWith('/api/auth/login') ||
     url.startsWith('/api/auth/mfa/verify') ||
     url.startsWith('/api/auth/claim-admin') ||
-    url.startsWith('/api/auth/change-password')
+    url.startsWith('/api/auth/change-password') ||
+    url.startsWith('/api/auth/me')
   ) {
     return;
   }
@@ -134,7 +174,7 @@ export async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   if (init?.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const res = await fetch(url, { ...init, headers });
+  const res = await fetch(url, { credentials: 'same-origin', ...init, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     handleUnauthorizedIfNeeded(url, res.status);
@@ -284,6 +324,7 @@ export async function downloadServerPatientsXlsx(params: {
 
 export const pscvApi = {
   authStatus: () => apiFetch<AuthStatusPayload>('/api/auth/status'),
+  authMe: () => apiFetch<AuthMeResponse>('/api/auth/me'),
   claimAdmin: (password: string) =>
     apiFetch<AuthSessionResponse>('/api/auth/claim-admin', {
       method: 'POST',
@@ -329,7 +370,7 @@ export const pscvApi = {
       method: 'POST',
       body: JSON.stringify({ currentPassword, code }),
     }),
-  logout: () => apiFetch<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  logout: () => apiFetch<{ ok: boolean; redirectUrl?: string }>('/api/auth/logout', { method: 'POST' }),
   changeOwnPassword: (currentPassword: string, newPassword: string) =>
     apiFetch<{ ok: boolean; token: string; expiresAt: string }>('/api/auth/change-password', {
       method: 'POST',

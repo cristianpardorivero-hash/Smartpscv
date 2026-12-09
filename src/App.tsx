@@ -217,6 +217,10 @@ function getInitials(name: string): string {
 export default function App() {
   const queryClient = useQueryClient();
   const [authToken, setAuthTokenState] = useState<string | null>(null);
+  const [ssoAuthed, setSsoAuthed] = useState<boolean>(false);
+  const [ssoChecked, setSsoChecked] = useState<boolean>(false);
+  const [ssoPortalUrl, setSsoPortalUrl] = useState<string | null>(null);
+  const isAuthenticated = Boolean(authToken || ssoAuthed);
   const [darkMode, setDarkMode] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -322,14 +326,43 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    pscvApi
+      .authMe()
+      .then((me) => {
+        if (!active) return;
+        if (me?.user) {
+          setSsoAuthed(true);
+          if (me.sso?.portalUrl) {
+            setSsoPortalUrl(me.sso.portalUrl);
+          }
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setSsoAuthed(false);
+      })
+      .finally(() => {
+        if (active) setSsoChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     onAuthUnauthorized(() => {
       setAuthToken(null);
       setAuthTokenState(null);
+      setSsoAuthed(false);
       setActivePatientId(null);
       setQuickPatientId(null);
       queryClient.clear();
+      if (ssoPortalUrl) {
+        window.location.href = ssoPortalUrl;
+      }
     });
-  }, [queryClient]);
+  }, [queryClient, ssoPortalUrl]);
 
   const {
     data: authStatus,
@@ -341,9 +374,9 @@ export default function App() {
   });
 
   const { data: boot, isLoading: loadingBoot } = useQuery({
-    queryKey: ['bootstrap', authToken],
+    queryKey: ['bootstrap', authToken, ssoAuthed],
     queryFn: () => pscvApi.bootstrap(),
-    enabled: Boolean(authToken),
+    enabled: isAuthenticated,
   });
 
   const isNetworkScoped = boot ? hasNetworkScope(boot.activeUser) : true;
@@ -373,9 +406,9 @@ export default function App() {
   ]);
 
   const { data: workspace, isLoading: loadingWs } = useQuery({
-    queryKey: ['workspace', effectiveInstitutionId, effectiveSectorId, cutDate, authToken],
+    queryKey: ['workspace', effectiveInstitutionId, effectiveSectorId, cutDate, authToken, ssoAuthed],
     queryFn: () => pscvApi.workspace(effectiveInstitutionId, effectiveSectorId, cutDate),
-    enabled: Boolean(authToken && boot),
+    enabled: Boolean(isAuthenticated && boot),
   });
 
   const showToast = (msg: string) => {
@@ -411,9 +444,9 @@ export default function App() {
   );
 
   const { data: patientDetailData } = useQuery({
-    queryKey: ['patient', activePatientId, boot?.activeUser.id, authToken],
+    queryKey: ['patient', activePatientId, boot?.activeUser.id, authToken, ssoAuthed],
     queryFn: () => pscvApi.getPatient(activePatientId!),
-    enabled: Boolean(authToken) && Boolean(activePatientId),
+    enabled: isAuthenticated && Boolean(activePatientId),
   });
 
   const activeFullPatient = useMemo(
@@ -424,23 +457,33 @@ export default function App() {
   const handleLogout = async (reasonMsg?: string) => {
     setShowUserMenu(false);
     setIdleWarningSeconds(null);
+    let redirectUrl: string | undefined = ssoPortalUrl || authStatus?.portalUrl;
+    const wasSso = ssoAuthed;
     try {
-      await pscvApi.logout();
+      const res = await pscvApi.logout();
+      if (res?.redirectUrl) {
+        redirectUrl = res.redirectUrl;
+      }
     } catch {
       // Ignore network errors on logout
     }
     setAuthToken(null);
     setAuthTokenState(null);
+    setSsoAuthed(false);
     setActivePatientId(null);
     setQuickPatientId(null);
     queryClient.clear();
+    if (wasSso && redirectUrl) {
+      window.location.href = redirectUrl;
+      return;
+    }
     await refetchAuthStatus();
     showToast(reasonMsg || 'Sesión cerrada y token revocado en servidor.');
   };
 
   // P3-B: Visual inactivity auto-lock (warn at 13 min, auto-logout & wipe clinical cache at 15 min)
   useEffect(() => {
-    if (!authToken) {
+    if (!isAuthenticated) {
       setIdleWarningSeconds(null);
       return;
     }
@@ -473,7 +516,7 @@ export default function App() {
       window.clearInterval(interval);
       events.forEach((ev) => window.removeEventListener(ev, recordActivity));
     };
-  }, [authToken]);
+  }, [isAuthenticated]);
 
   const handleOpenMfaModal = async () => {
     setShowUserMenu(false);
@@ -597,8 +640,8 @@ export default function App() {
     };
   }, [activeModule, activeFullPatient, boot?.institutions, effectiveInstitutionId, cutDate]);
 
-  if (!authToken) {
-    if (loadingAuthStatus || !authStatus) {
+  if (!isAuthenticated) {
+    if (!ssoChecked || loadingAuthStatus || !authStatus) {
       return (
         <div className="min-h-screen bg-[#EDF1F5] dark:bg-slate-950 p-8">
           <div className="max-w-6xl mx-auto">
