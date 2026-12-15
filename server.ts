@@ -62,7 +62,7 @@ import {
 import { addChileanBusinessDaysIso, computeCsirtDeadlines } from './src/shared/chileanGovernance';
 import { projectPatientForSome } from './src/shared/somePrivacy';
 import { executeNominalImport, ImportPolicyError } from './src/server/importProcessor';
-import { queryPscvCopilot } from './src/server/copilot';
+import { queryPatientCopilot, queryPscvCopilot } from './src/server/copilot';
 import { mapPatientToFhirBundle } from './src/server/fhirAdapter';
 import {
   buildRempCoordinateXlsxBuffer,
@@ -2298,6 +2298,39 @@ app.post(
       ...authed.reqMeta,
     });
     res.json({ patient });
+  }
+);
+
+app.post(
+  '/api/patients/:id/copilot',
+  requirePerm((r) => r.canViewClinicalDetail),
+  async (req, res) => {
+    const authed = req as unknown as AuthedRequest;
+    const state = repo.getState();
+    const patient = state.patients.find((p) => p.id === req.params.id);
+    if (!assertPatientAccess(authed, patient, res)) return;
+    if (!assertPatientNotProcessingBlocked(patient, res, 'la consulta al Copilot clínico por paciente')) return;
+
+    try {
+      const result = await queryPatientCopilot({
+        patientId: patient.id,
+        state,
+      });
+      repo.appendAudit({
+        user: authed.activeUser,
+        actionType: 'CONSULTA_COPILOT_PACIENTE',
+        entityType: 'Patient',
+        entityId: patient.id,
+        newState: { resultSummary: result.resumenClinico.slice(0, 100) },
+        reason: 'Consulta de asistencia clínica al Copilot por paciente basada en guías MINSAL',
+        ...authed.reqMeta,
+      });
+      res.json({ result });
+    } catch (err: unknown) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Error al consultar al Copilot clínico por paciente.',
+      });
+    }
   }
 );
 

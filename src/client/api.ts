@@ -8,6 +8,7 @@ import {
   ClinicalRule,
   Cohort,
   CopilotStructuredResponse,
+  PatientCopilotStructuredResponse,
   DataQualityIssue,
   DatabaseConnectionStatus,
   DatabaseSslMode,
@@ -659,6 +660,10 @@ export const pscvApi = {
     }>('/api/copilot/query', {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+  queryPatientCopilot: (patientId: string) =>
+    apiFetch<{ result: PatientCopilotStructuredResponse }>(`/api/patients/${patientId}/copilot`, {
+      method: 'POST',
     }),
   updatePrivacyPolicy: (body: Partial<PrivacyGovernanceConfig>) =>
     apiFetch<{ privacyPolicy: PrivacyGovernanceConfig }>('/api/governance/privacy', {

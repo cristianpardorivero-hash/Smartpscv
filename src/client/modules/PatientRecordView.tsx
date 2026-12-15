@@ -43,6 +43,7 @@ import {
 } from '../../shared/types';
 import { pscvApi } from '../api';
 import { FootAnatomicalDiagram } from '../components/FootAnatomicalDiagram';
+import { PatientCopilotTab } from '../components/PatientCopilotTab';
 import { ChartTooltip, ModalDialog, StatusIndicator, Surface } from '../components/ui';
 
 type PatientTabId =
@@ -63,7 +64,8 @@ type PatientTabId =
   | 'ecicep'
   | 'agenda'
   | 'derivaciones'
-  | 'gestiones';
+  | 'gestiones'
+  | 'copilot';
 
 type TabGroupId = 'general' | 'clinica' | 'cuidados';
 
@@ -275,6 +277,7 @@ export function PatientRecordView({
         label: 'Resumen y Continuidad',
         tabs: [
           { id: 'resumen', label: 'Resumen inteligente', visible: true },
+          { id: 'copilot', label: 'Asistente IA (Copilot)', visible: true },
           { id: 'antecedentes', label: 'Antecedentes', visible: true },
           { id: 'evolucion', label: 'Evolución clínica', visible: true },
           { id: 'registro', label: 'Registro tradicional', visible: true },
@@ -753,6 +756,9 @@ export function PatientRecordView({
               ))}
             </div>
           </Surface>
+
+          {/* TAB COPILOT */}
+          {activeTab === 'copilot' && <PatientCopilotTab patient={patient} cutDate={cutDate} />}
 
           {/* TAB 1: RESUMEN INTELIGENTE */}
           {activeTab === 'resumen' && (

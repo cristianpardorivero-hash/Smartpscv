@@ -984,6 +984,20 @@ export interface CopilotStructuredResponse {
   accionesSugeridas: string[];
 }
 
+export interface PatientCopilotStructuredResponse {
+  resumenClinico: string;
+  metasYBrechas: Array<{
+    parametro: string;
+    valorActual: string;
+    metaMinsal: string;
+    estado: 'Compensado' | 'Descompensado' | 'Sin dato';
+  }>;
+  alertasInercia: string;
+  planCuidadosSugerido: string[];
+  consegeriaPaciente: string;
+  fuenteNormativa: string;
+}
+
 export interface IndividualClinicalTargets {
   pasTarget: number;
   padTarget: number;

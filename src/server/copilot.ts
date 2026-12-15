@@ -1,7 +1,7 @@
 import { GoogleGenAI, Type } from '@google/genai';
-import { computeDashboardMetrics } from '../shared/rulesEngine';
+import { computeDashboardMetrics, getLatestLab } from '../shared/rulesEngine';
 import { scanAndSanitizeForDlp } from '../shared/security';
-import { CopilotStructuredResponse } from '../shared/types';
+import { CopilotStructuredResponse, PatientCopilotStructuredResponse } from '../shared/types';
 import { resolveDeploymentConfig } from './deploymentProfile';
 import { DatabaseState } from './seedCurepto';
 
@@ -168,5 +168,133 @@ export async function queryPscvCopilot(params: {
     limitaciones: redactOut(parsed.limitaciones),
     fuenteNormativa: redactOut(parsed.fuenteNormativa),
     accionesSugeridas: Array.isArray(parsed.accionesSugeridas) ? parsed.accionesSugeridas.map(redactOut) : [],
+  };
+}
+
+export async function queryPatientCopilot(params: {
+  patientId: string;
+  state: DatabaseState;
+}): Promise<PatientCopilotStructuredResponse> {
+  if (resolveDeploymentConfig().offlineIntranetMode) {
+    throw new Error(
+      'Modo Intranet Sin Conexión activo: las consultas externas a IA están bloqueadas por política de red.'
+    );
+  }
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    throw new Error(
+      'GEMINI_API_KEY no configurada en el servidor. Configúrela en el panel Settings > Secrets para consultar al Copilot clínico por paciente.'
+    );
+  }
+
+  const patient = params.state.patients.find((p) => p.id === params.patientId);
+  if (!patient) {
+    throw new Error('Paciente no encontrado.');
+  }
+
+  const latestVitals = patient.vitals[0] || null;
+  const latestHbA1c = getLatestLab(patient, 'HbA1c');
+  const latestLdl = getLatestLab(patient, 'LDL');
+  const latestCreatinine = getLatestLab(patient, 'Creatinina');
+  const latestVfge = getLatestLab(patient, 'VFGe');
+  const latestRac = getLatestLab(patient, 'RAC');
+
+  const patientContext = {
+    edad: patient.age,
+    genero: patient.sex,
+    sector: patient.sectorName,
+    diagnosticos: patient.diagnoses.map((d) => `${d.category} (${d.conditionLabel})`),
+    riesgoCV: patient.cvRisk?.recordedRisk || patient.cvRisk?.recalculatedRisk,
+    estratoEcicep: patient.ecicep?.stratum,
+    ultimosSignosVitales: latestVitals
+      ? { pas: latestVitals.pas, pad: latestVitals.pad, peso: latestVitals.weightKg }
+      : null,
+    ultimosExamenes: {
+      hba1c: latestHbA1c ? `${latestHbA1c.valueNumeric}% (${latestHbA1c.sampledAt})` : 'Sin registro',
+      ldl: latestLdl ? `${latestLdl.valueNumeric} mg/dL (${latestLdl.sampledAt})` : 'Sin registro',
+      vfge: latestVfge ? `${latestVfge.valueNumeric} mL/min (${latestVfge.sampledAt})` : 'Sin registro',
+      rac: latestRac ? `${latestRac.valueNumeric} mg/g (${latestRac.sampledAt})` : 'Sin registro',
+      creatinina: latestCreatinine ? `${latestCreatinine.valueNumeric} mg/dL (${latestCreatinine.sampledAt})` : 'Sin registro',
+    },
+    medicamentosActivos: patient.medications.map((m) => `${m.drugName} ${m.dose} (${m.frequency})`),
+    estadoPieDiabetico: patient.foot?.riskCategory || 'No evaluado',
+    estadoFondoDeOjo: patient.retinal?.status || 'No evaluado',
+  };
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: `Analiza el siguiente perfil clínico de paciente de Atención Primaria (PSCV / ECICEP / HEARTS) según las guías clínicas del MINSAL Chile:\n\n${JSON.stringify(
+      patientContext,
+      null,
+      2
+    )}`,
+    config: {
+      systemInstruction:
+        'Eres el Copilot Clínico APS especialista en el Programa de Salud Cardiovascular (PSCV) de Chile. ' +
+        'Evalúa rigurosamente el estado del paciente frente a las metas MINSAL (HTA, DM2, LDL, Función Renal). ' +
+        'Detecta posibles inertes terapéuticas o brechas y genera una propuesta estructurada en formato JSON con: ' +
+        'resumenClinico, metasYBrechas (array con parametro, valorActual, metaMinsal, estado), alertasInercia, planCuidadosSugerido (array), consegeriaPaciente (texto claro y cercano para consejería), fuenteNormativa.',
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          resumenClinico: { type: Type.STRING },
+          metasYBrechas: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                parametro: { type: Type.STRING },
+                valorActual: { type: Type.STRING },
+                metaMinsal: { type: Type.STRING },
+                estado: { type: Type.STRING, enum: ['Compensado', 'Descompensado', 'Sin dato'] },
+              },
+              required: ['parametro', 'valorActual', 'metaMinsal', 'estado'],
+            },
+          },
+          alertasInercia: { type: Type.STRING },
+          planCuidadosSugerido: { type: Type.ARRAY, items: { type: Type.STRING } },
+          consegeriaPaciente: { type: Type.STRING },
+          fuenteNormativa: { type: Type.STRING },
+        },
+        required: [
+          'resumenClinico',
+          'metasYBrechas',
+          'alertasInercia',
+          'planCuidadosSugerido',
+          'consegeriaPaciente',
+          'fuenteNormativa',
+        ],
+      },
+    },
+  });
+
+  const text = (response.text ?? '{}').trim();
+  const parsed = JSON.parse(text) as PatientCopilotStructuredResponse;
+  const knownNames = [patient.fullName];
+  const redactOut = (val: string) => scanAndSanitizeForDlp(String(val ?? ''), knownNames).redactedText;
+  return {
+    resumenClinico: redactOut(parsed.resumenClinico),
+    metasYBrechas: Array.isArray(parsed.metasYBrechas)
+      ? parsed.metasYBrechas.map((m) => ({
+          parametro: redactOut(m.parametro),
+          valorActual: redactOut(m.valorActual),
+          metaMinsal: redactOut(m.metaMinsal),
+          estado: m.estado,
+        }))
+      : [],
+    alertasInercia: redactOut(parsed.alertasInercia),
+    planCuidadosSugerido: Array.isArray(parsed.planCuidadosSugerido) ? parsed.planCuidadosSugerido.map(redactOut) : [],
+    consegeriaPaciente: redactOut(parsed.consegeriaPaciente),
+    fuenteNormativa: redactOut(parsed.fuenteNormativa),
   };
 }
