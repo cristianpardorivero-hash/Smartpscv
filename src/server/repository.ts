@@ -210,25 +210,34 @@ export class PscvRepository {
         }
       }
       const loaded = await store.loadState();
-      if (loaded && Array.isArray(loaded.patients) && loaded.patients.length > 0) {
+      if (loaded && Array.isArray(loaded.patients)) {
         this.state = normalizeDatabaseState(loaded);
         const pgAudit = await store.loadAuditEntries();
-        if (pgAudit.length > 0) {
-          this.auditStore.hydrateFromExternal(pgAudit);
-        } else {
-          await store.seedAuditEntries(this.auditStore.getAllAscending());
-        }
+        this.auditStore.hydrateFromExternal(pgAudit);
         this.state.auditLogs = this.auditStore.listDescending(200);
         console.log(
-          `[PSCV PostgreSQL] Conectado a ${store.label} (${this.state.patients.length} pacientes cargados).`
+          `[PSCV PostgreSQL] Conectado a ${store.label} (${this.state.patients.length} pacientes cargados desde BD).`
         );
       } else {
-        // First initialization of a new PostgreSQL database (e.g. "pscv"): seed from current state
-        this.state.demoMode = false;
+        // Primera inicialización en PostgreSQL institucional: conserva catálogos/reglas pero sin pacientes ni movimientos sintéticos
+        this.state = normalizeDatabaseState({
+          ...this.state,
+          demoMode: false,
+          patients: [],
+          clinicalNeeds: [],
+          appointments: [],
+          rescues: [],
+          cohorts: [],
+          remSnapshots: [],
+          notifications: [],
+          dataQualityIssues: [],
+          importJobs: [],
+          auditLogs: [],
+        });
+        this.auditStore.hydrateFromExternal([]);
         await store.saveStateImmediate(this.state);
-        await store.seedAuditEntries(this.auditStore.getAllAscending());
         console.log(
-          `[PSCV PostgreSQL] Base inicializada en ${store.label} con ${this.state.patients.length} pacientes.`
+          `[PSCV PostgreSQL] Base institucional inicializada limpia en ${store.label} (0 pacientes).`
         );
       }
       this.pgStore = store;
@@ -291,20 +300,29 @@ export class PscvRepository {
 
       if (syncMode === 'load_or_seed') {
         const loaded = await nextStore.loadState();
-        if (loaded && Array.isArray(loaded.patients) && loaded.patients.length > 0) {
+        if (loaded && Array.isArray(loaded.patients)) {
           this.state = normalizeDatabaseState(loaded);
           const pgAudit = await nextStore.loadAuditEntries();
-          if (pgAudit.length > 0) {
-            this.auditStore.hydrateFromExternal(pgAudit);
-          } else {
-            await nextStore.seedAuditEntries(this.auditStore.getAllAscending());
-          }
+          this.auditStore.hydrateFromExternal(pgAudit);
           this.state.auditLogs = this.auditStore.listDescending(200);
           actionTaken = 'loaded_existing';
         } else {
-          this.state.demoMode = false;
+          this.state = normalizeDatabaseState({
+            ...this.state,
+            demoMode: false,
+            patients: [],
+            clinicalNeeds: [],
+            appointments: [],
+            rescues: [],
+            cohorts: [],
+            remSnapshots: [],
+            notifications: [],
+            dataQualityIssues: [],
+            importJobs: [],
+            auditLogs: [],
+          });
+          this.auditStore.hydrateFromExternal([]);
           await nextStore.saveStateImmediate(this.state);
-          await nextStore.seedAuditEntries(this.auditStore.getAllAscending());
           actionTaken = 'initialized_from_local';
         }
       } else {
