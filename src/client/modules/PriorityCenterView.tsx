@@ -136,7 +136,7 @@ export function PriorityCenterView({
   needs,
   appointments = [],
   users = [],
-  cutDate = '2026-12-02',
+  cutDate = new Date().toISOString().slice(0, 10),
   roleDef,
   onNeedUpdated,
   onOpenQuickPatient,

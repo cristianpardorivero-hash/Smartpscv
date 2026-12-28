@@ -108,6 +108,27 @@ function formatAgeFromCutDate(sampledAt: string | undefined, cutDate: string): s
   return `hace ${months} ${months === 1 ? 'mes' : 'meses'}`;
 }
 
+function parseDecimalFilter(raw: string): number | null {
+  const normalized = raw.trim().replace(',', '.');
+  if (!normalized) return null;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+const ANALYTE_RANGE_HINTS: Partial<Record<AnalyteType, { min: string; max: string }>> = {
+  HbA1c: { min: 'Ej: 7', max: 'Ej: 7,5' },
+  LDL: { min: 'Ej: 70', max: 'Ej: 130' },
+  NoHDL: { min: 'Ej: 100', max: 'Ej: 160' },
+  ColesterolTotal: { min: 'Ej: 150', max: 'Ej: 240' },
+  HDL: { min: 'Ej: 35', max: 'Ej: 60' },
+  Trigliceridos: { min: 'Ej: 150', max: 'Ej: 300' },
+  VFGe: { min: 'Ej: 30', max: 'Ej: 59' },
+  RAC: { min: 'Ej: 30', max: 'Ej: 300' },
+  Creatinina: { min: 'Ej: 0,8', max: 'Ej: 1,5' },
+  Glicemia: { min: 'Ej: 100', max: 'Ej: 125' },
+  GlicemiaPostprandial: { min: 'Ej: 140', max: 'Ej: 200' },
+};
+
 export function ExamsReferralsGesView({
   mode,
   patients,
@@ -127,6 +148,8 @@ export function ExamsReferralsGesView({
   const [validityTab, setValidityTab] = useState<ExamValidityTab>('ALL');
   const [clinicalFilter, setClinicalFilter] = useState<'ALL' | 'Fuera de meta' | 'Dentro de meta' | 'Sin registro'>('ALL');
   const [sectorFilter, setSectorFilter] = useState<string>('ALL');
+  const [valueMin, setValueMin] = useState<string>('');
+  const [valueMax, setValueMax] = useState<string>('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [sortBy, setSortBy] = useState<ExamSortKey>('priority');
   const [patientSearch, setPatientSearch] = useState('');
@@ -246,11 +269,23 @@ export function ExamsReferralsGesView({
     };
   }, [baseExamRows]);
 
+  const parsedValueMin = useMemo(() => parseDecimalFilter(valueMin), [valueMin]);
+  const parsedValueMax = useMemo(() => parseDecimalFilter(valueMax), [valueMax]);
+  const hasRangeFilter = parsedValueMin !== null || parsedValueMax !== null;
+  const isRangeInverted =
+    parsedValueMin !== null && parsedValueMax !== null && parsedValueMin > parsedValueMax;
+
   const examRows = useMemo(() => {
     const q = patientSearch.trim().toLowerCase();
     const filtered = baseExamRows.filter((row) => {
       if (validityTab !== 'ALL' && row.validity !== validityTab) return false;
       if (clinicalFilter !== 'ALL' && row.clinical !== clinicalFilter) return false;
+      if (hasRangeFilter) {
+        const val = row.lab?.valueNumeric;
+        if (val === null || val === undefined || !Number.isFinite(val)) return false;
+        if (parsedValueMin !== null && val < parsedValueMin) return false;
+        if (parsedValueMax !== null && val > parsedValueMax) return false;
+      }
       if (
         q &&
         !row.patient.fullName.toLowerCase().includes(q) &&
@@ -279,11 +314,11 @@ export function ExamsReferralsGesView({
     });
 
     return filtered;
-  }, [baseExamRows, validityTab, clinicalFilter, patientSearch, sortBy]);
+  }, [baseExamRows, validityTab, clinicalFilter, hasRangeFilter, parsedValueMin, parsedValueMax, patientSearch, sortBy]);
 
   useEffect(() => {
     setExamPage(1);
-  }, [selectedAnalyte, validityTab, clinicalFilter, sectorFilter, patientSearch, sortBy, examPageSize]);
+  }, [selectedAnalyte, validityTab, clinicalFilter, sectorFilter, valueMin, valueMax, patientSearch, sortBy, examPageSize]);
 
   const totalExamPages = Math.max(1, Math.ceil(examRows.length / examPageSize));
   const safeExamPage = Math.min(examPage, totalExamPages);
@@ -1404,7 +1439,11 @@ export function ExamsReferralsGesView({
           <select
             aria-label="Seleccionar examen"
             value={selectedAnalyte}
-            onChange={(e) => setSelectedAnalyte(e.target.value as AnalyteType)}
+            onChange={(e) => {
+              setSelectedAnalyte(e.target.value as AnalyteType);
+              setValueMin('');
+              setValueMax('');
+            }}
             className="px-3 py-2 text-xs font-semibold rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/60 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
             {(Object.keys(ANALYTE_META) as AnalyteType[]).map((an) => (
@@ -1429,13 +1468,18 @@ export function ExamsReferralsGesView({
             type="button"
             onClick={() => setShowAdvancedFilters((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              showAdvancedFilters || sectorFilter !== 'ALL' || clinicalFilter !== 'ALL'
+              showAdvancedFilters || sectorFilter !== 'ALL' || clinicalFilter !== 'ALL' || hasRangeFilter
                 ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300'
                 : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             Filtros
+            {(sectorFilter !== 'ALL' || clinicalFilter !== 'ALL' || hasRangeFilter) && (
+              <span className="font-mono text-[11px] font-semibold">
+                ({Number(sectorFilter !== 'ALL') + Number(clinicalFilter !== 'ALL') + Number(hasRangeFilter)})
+              </span>
+            )}
           </button>
 
           <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs">
@@ -1495,15 +1539,53 @@ export function ExamsReferralsGesView({
               <option value="Dentro de meta">Dentro de meta</option>
               <option value="Sin registro">Sin registro</option>
             </select>
+
+            <div className="inline-flex flex-wrap items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950">
+              <span className="text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">
+                Rango {selectedAnalyte} ({ANALYTE_META[selectedAnalyte].defaultUnit}):
+              </span>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Valor mínimo"
+                value={valueMin}
+                onChange={(e) => setValueMin(e.target.value)}
+                placeholder={ANALYTE_RANGE_HINTS[selectedAnalyte]?.min ?? 'Mín'}
+                className="w-20 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <span className="text-slate-400">a</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Valor máximo"
+                value={valueMax}
+                onChange={(e) => setValueMax(e.target.value)}
+                placeholder={ANALYTE_RANGE_HINTS[selectedAnalyte]?.max ?? 'Máx'}
+                className="w-20 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            {isRangeInverted && (
+              <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                El valor mínimo es mayor que el máximo.
+              </span>
+            )}
+            {hasRangeFilter && !isRangeInverted && (
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                {examRows.length} coinciden
+              </span>
+            )}
           </div>
 
-          {(sectorFilter !== 'ALL' || clinicalFilter !== 'ALL' || validityTab !== 'ALL') && (
+          {(sectorFilter !== 'ALL' || clinicalFilter !== 'ALL' || validityTab !== 'ALL' || hasRangeFilter || valueMin !== '' || valueMax !== '') && (
             <button
               type="button"
               onClick={() => {
                 setSectorFilter('ALL');
                 setClinicalFilter('ALL');
                 setValidityTab('ALL');
+                setValueMin('');
+                setValueMax('');
               }}
               className="px-2.5 py-1.5 rounded-lg text-rose-700 dark:text-rose-400 hover:underline font-medium cursor-pointer"
             >
@@ -1517,12 +1599,14 @@ export function ExamsReferralsGesView({
       {examRows.length === 0 ? (
         <EmptyState
           title="Sin pacientes en el filtro actual"
-          description="Ajuste la vigencia REM, estado clínico o búsqueda para consultar otros registros."
+          description="Ajuste la vigencia REM, estado clínico, rango de valores o búsqueda para consultar otros registros."
           actionLabel="Restablecer filtros"
           onAction={() => {
             setValidityTab('ALL');
             setClinicalFilter('ALL');
             setSectorFilter('ALL');
+            setValueMin('');
+            setValueMax('');
             setPatientSearch('');
           }}
         />

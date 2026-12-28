@@ -48,7 +48,7 @@ export function AgendaKanbanView({
   patients,
   needs = [],
   users = [],
-  cutDate = '2026-12-02',
+  cutDate = new Date().toISOString().slice(0, 10),
   roleDef,
   onAppointmentUpdated,
   onOpenQuickPatient,

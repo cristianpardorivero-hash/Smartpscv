@@ -144,19 +144,32 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-function buildCutDatePresets(baseDate: string): Array<{ id: string; label: string; cutDate: string }> {
-  const safeBase = /^\d{4}-\d{2}-\d{2}$/.test(baseDate) ? baseDate : new Date().toISOString().slice(0, 10);
+function getLocalIsoDate(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function buildCutDatePresets(
+  baseDate: string,
+  demoCutDate?: string
+): Array<{ id: string; label: string; cutDate: string }> {
+  const safeBase = /^\d{4}-\d{2}-\d{2}$/.test(baseDate) ? baseDate : getLocalIsoDate();
   const year = Number(safeBase.slice(0, 4));
   const month = Number(safeBase.slice(5, 7));
   const prevMonthEndDate = new Date(Date.UTC(year, month - 1, 0));
   const prevMonthEnd = prevMonthEndDate.toISOString().slice(0, 10);
   const prevMonthLabel = prevMonthEnd.slice(0, 7);
   const presets = [
-    { id: 'current', label: `Corte actual (${safeBase})`, cutDate: safeBase },
+    { id: 'current', label: `Hoy (${safeBase})`, cutDate: safeBase },
     { id: 'prev-month', label: `Cierre ${prevMonthLabel}`, cutDate: prevMonthEnd },
     { id: 'sem1', label: `Corte REM Jun ${year}`, cutDate: `${year}-06-30` },
     { id: 'sem2', label: `Corte REM Dic ${year}`, cutDate: `${year}-12-31` },
   ];
+  if (demoCutDate && /^\d{4}-\d{2}-\d{2}$/.test(demoCutDate) && demoCutDate !== safeBase) {
+    presets.push({ id: 'demo-cut', label: `Corte demo (${demoCutDate})`, cutDate: demoCutDate });
+  }
   const seen = new Set<string>();
   return presets.filter((p) => {
     if (seen.has(p.cutDate)) return false;
@@ -239,9 +252,10 @@ export default function App() {
   const [drilldownFilter, setDrilldownFilter] = useState<PatientDrilldownFilter | null>(null);
 
   // Global Top Bar Filters
+  const [todayIso] = useState(() => getLocalIsoDate());
   const [institutionId, setInstitutionId] = useState('inst-curepto');
   const [sectorId, setSectorId] = useState('ALL');
-  const [cutDate, setCutDate] = useState('2026-12-02');
+  const [cutDate, setCutDate] = useState(() => getLocalIsoDate());
   const [globalSearch, setGlobalSearch] = useState('');
   const [showNotifs, setShowNotifs] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -607,8 +621,8 @@ export default function App() {
   }, [boot?.activeUser?.roleCode, boot?.roleDef?.allowedModules]);
 
   const cutDatePresets = useMemo(
-    () => buildCutDatePresets(boot?.defaultCutDate || '2026-12-02'),
-    [boot?.defaultCutDate]
+    () => buildCutDatePresets(todayIso, boot?.demoMode ? '2026-12-02' : undefined),
+    [todayIso, boot?.demoMode]
   );
 
   const selectedPresetId = useMemo(
@@ -1179,7 +1193,7 @@ export default function App() {
                 <input
                   type="date"
                   value={cutDate}
-                  onChange={(e) => setCutDate(e.target.value)}
+                  onChange={(e) => setCutDate(e.target.value || getLocalIsoDate())}
                   className="bg-transparent font-mono text-slate-800 dark:text-slate-200 focus:outline-none"
                 />
               </label>

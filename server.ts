@@ -87,7 +87,13 @@ import {
   RoleOverrideRecord,
   sanitizeAllowedModules,
 } from './src/shared/roleAccess';
-import { addDaysIso, computeCkdEpi2021, computeExamValidity, evaluateLabClinicalStatus } from './src/shared/rulesEngine';
+import {
+  addDaysIso,
+  computeCkdEpi2021,
+  computeExamValidity,
+  evaluateLabClinicalStatus,
+  recomputePatientClinicalState,
+} from './src/shared/rulesEngine';
 import {
   isSafeHttpsUrl,
   scanAndSanitizeForDlp,
@@ -112,6 +118,15 @@ import {
   SecurityIncident,
   UserAccount,
 } from './src/shared/types';
+
+function getCurrentChileIsoDate(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Santiago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
 
 const deploymentConfig = resolveDeploymentConfig();
 const { config: ssoConfig, isSimulatedDev: ssoDevSimulator } = resolveRuntimeSsoConfig();
@@ -1556,7 +1571,7 @@ app.get('/api/bootstrap', (req, res) => {
   sendJson(req, res, {
     demoMode: state.demoMode,
     lastUpdatedAt: state.lastUpdatedAt,
-    defaultCutDate: state.defaultCutDate,
+    defaultCutDate: getCurrentChileIsoDate(),
     activeUser: authed.activeUser,
     roleDef: authed.roleDef,
     rolesCatalog: mergeRolesCatalog(state.roleOverrides),
@@ -1599,7 +1614,7 @@ app.get('/api/workspace', (req, res) => {
       return;
     }
     const { institutionId, sectorId } = scope;
-    const cutDate = String(req.query.cutDate || state.defaultCutDate);
+    const cutDate = String(req.query.cutDate || getCurrentChileIsoDate());
 
     const snapshot = repo.getWorkspaceSnapshotAtCutDate(institutionId, sectorId, cutDate);
     const scopedPatients = snapshot.patients.filter((p) => canAccessPatient(authed.activeUser, p));
@@ -3650,7 +3665,11 @@ app.post('/api/exports/remp-xlsx', exportLimiter, async (req, res) => {
       effectiveProcedures = await extractProceduresFromXlsxBase64(templateBase64);
     }
 
-    const matrixResult = computeRempOfficialMatrix(scopedPatients, cutDate, effectiveProcedures);
+    const matrixResult = computeRempOfficialMatrix(
+      scopedPatients,
+      cutDate || getCurrentChileIsoDate(),
+      effectiveProcedures
+    );
 
     const auditEntry = repo.appendAudit({
       user: authed.activeUser,
@@ -3744,8 +3763,19 @@ app.post(
       if (filterIds && !filterIds.has(p.id)) return false;
       return true;
     });
-    const scopedPatients = candidatePatients.filter((p) => !p.processingBlocked);
-    const excludedBlockedCount = candidatePatients.length - scopedPatients.length;
+    const rawScopedPatients = candidatePatients.filter((p) => !p.processingBlocked);
+    const excludedBlockedCount = candidatePatients.length - rawScopedPatients.length;
+    const effectiveCutDate = parsed.data.cutDate;
+    const scopedPatients =
+      effectiveCutDate && effectiveCutDate !== state.defaultCutDate
+        ? rawScopedPatients.map((p) => {
+            try {
+              return recomputePatientClinicalState(p, effectiveCutDate);
+            } catch {
+              return p;
+            }
+          })
+        : rawScopedPatients;
 
     const rows = scopedPatients.map((p) => {
       const hasDiag = (cat: string) => p.diagnoses.some((d) => d.isActive && d.category === cat);
@@ -3791,6 +3821,7 @@ app.post(
         filename: parsed.data.filename,
         institutionId: scope.institutionId,
         sectorId: scope.sectorId,
+        cutDate: effectiveCutDate ?? state.defaultCutDate,
         recordCount: rows.length,
         serverAuthoritative: true,
       },

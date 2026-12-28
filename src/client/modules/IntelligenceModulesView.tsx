@@ -178,6 +178,16 @@ export function IntelligenceModulesView({
   const [remBusy, setRemBusy] = useState(false);
   const [remStatusMsg, setRemStatusMsg] = useState<{ tone: 'success' | 'error' | 'info'; text: string } | null>(null);
   const [remDrilldown, setRemDrilldown] = useState<{ title: string; list: Patient[] } | null>(null);
+  const [remDrilldownBusy, setRemDrilldownBusy] = useState<'xlsx' | 'pdf' | null>(null);
+  const [remDrilldownFeedback, setRemDrilldownFeedback] = useState<{
+    tone: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setRemDrilldownFeedback(null);
+    setRemDrilldownBusy(null);
+  }, [remDrilldown]);
 
   useEffect(() => {
     setRemCutDate(cutDate);
@@ -2113,26 +2123,184 @@ export function IntelligenceModulesView({
         title="Nómina de Respaldo Celda REM"
         subtitle={remDrilldown?.title}
       >
-        <div className="space-y-2 text-xs">
-          {remDrilldown?.list.map((p) => (
-            <div key={p.id} className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRemDrilldown(null);
-                    onOpenQuickPatient(p.id);
-                  }}
-                  className="font-medium text-rose-800 dark:text-rose-300 hover:underline"
-                >
-                  {p.fullName}
-                </button>
-                <div className="text-[11px] text-slate-500">{p.rutMasked} · {p.age}a · {p.sectorName}</div>
+        {remDrilldown && (
+          <div className="space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                {remDrilldown.list.length} paciente{remDrilldown.list.length === 1 ? '' : 's'} · Corte {remCutDate}
               </div>
-              <span className="font-mono text-[11px]">{p.cvRisk.recordedRisk}</span>
+              {roleDef.canExportNominal && roleDef.canViewClinicalDetail ? (
+                remDrilldown.list.length > 0 && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={remDrilldownBusy !== null}
+                      onClick={async () => {
+                        setRemDrilldownBusy('xlsx');
+                        setRemDrilldownFeedback(null);
+                        try {
+                          const slug = remDrilldown.title
+                            .replace(/\(\d+(?:\s+pacientes?)?\)\s*$/i, '')
+                            .normalize('NFD')
+                            .replace(/[\u0300-\u036f]/g, '')
+                            .replace(/[^a-zA-Z0-9]+/g, '_')
+                            .replace(/^_+|_+$/g, '')
+                            .slice(0, 64);
+                          const res = await pscvApi.downloadServerPatientsXlsx({
+                            institutionId,
+                            cutDate: remCutDate,
+                            filename: `nomina_rem_${slug || 'respaldo'}_${remCutDate}.xlsx`,
+                            patientIds: remDrilldown.list.map((p) => p.id),
+                          });
+                          setRemDrilldownFeedback({
+                            tone: 'success',
+                            text: `Nómina Excel descargada (${remDrilldown.list.length} pacientes · op. ${res.operationId?.slice(0, 10) || 'OK'}).`,
+                          });
+                        } catch (err: unknown) {
+                          setRemDrilldownFeedback({
+                            tone: 'error',
+                            text:
+                              err instanceof Error
+                                ? err.message
+                                : 'No fue posible descargar la nómina Excel.',
+                          });
+                        } finally {
+                          setRemDrilldownBusy(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-rose-700 text-white hover:bg-rose-800 disabled:opacity-50 font-medium transition-colors whitespace-nowrap"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      {remDrilldownBusy === 'xlsx' ? 'Generando...' : 'Excel (.xlsx)'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={remDrilldownBusy !== null}
+                      onClick={async () => {
+                        setRemDrilldownBusy('pdf');
+                        setRemDrilldownFeedback(null);
+                        try {
+                          await pscvApi.logExport({
+                            exportType: 'PDF_NOMINA_REM',
+                            recordCount: remDrilldown.list.length,
+                            moduleName: 'Reportes REM',
+                          });
+                          const slug = remDrilldown.title
+                            .replace(/\(\d+(?:\s+pacientes?)?\)\s*$/i, '')
+                            .normalize('NFD')
+                            .replace(/[\u0300-\u036f]/g, '')
+                            .replace(/[^a-zA-Z0-9]+/g, '_')
+                            .replace(/^_+|_+$/g, '')
+                            .slice(0, 64);
+                          const doc = new jsPDF({ orientation: 'landscape' });
+                          doc.setFontSize(12);
+                          doc.text('PSCV Intelligence PRO — Nómina de Respaldo REM', 14, 15);
+                          doc.setFontSize(8.5);
+                          doc.text(`${remDrilldown.title} · Corte ${remCutDate}`, 14, 21);
+                          autoTable(doc, {
+                            startY: 26,
+                            head: [
+                              [
+                                '#',
+                                'Paciente',
+                                'RUT',
+                                'Edad',
+                                'Sexo',
+                                'Sector',
+                                'Riesgo CV',
+                                'HTA',
+                                'DM2',
+                                'LDL',
+                                'ERC',
+                                'Últ. Control',
+                              ],
+                            ],
+                            body: remDrilldown.list.map((p, idx) => [
+                              idx + 1,
+                              p.fullName,
+                              p.rutMasked,
+                              `${p.age}a`,
+                              p.sex === 'Femenino' ? 'F' : 'M',
+                              p.sectorName,
+                              p.cvRisk.recordedRisk,
+                              p.htaCompensated,
+                              p.dm2Compensated,
+                              p.ldlCompensated,
+                              `${p.renal.gStage}/${p.renal.aStage}`,
+                              p.lastContactAt ? p.lastContactAt.slice(0, 10) : 'Sin control',
+                            ]),
+                            styles: { fontSize: 7 },
+                          });
+                          doc.save(`nomina_rem_${slug || 'respaldo'}_${remCutDate}.pdf`);
+                          setRemDrilldownFeedback({
+                            tone: 'success',
+                            text: `Nómina PDF descargada (${remDrilldown.list.length} pacientes).`,
+                          });
+                        } catch (err: unknown) {
+                          setRemDrilldownFeedback({
+                            tone: 'error',
+                            text:
+                              err instanceof Error
+                                ? err.message
+                                : 'No fue posible descargar la nómina PDF.',
+                          });
+                        } finally {
+                          setRemDrilldownBusy(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 font-medium transition-colors whitespace-nowrap"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      {remDrilldownBusy === 'pdf' ? 'Generando...' : 'PDF'}
+                    </button>
+                  </div>
+                )
+              ) : (
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Descarga nominal restringida para este perfil.
+                </span>
+              )}
             </div>
-          ))}
-        </div>
+
+            {remDrilldownFeedback && (
+              <div
+                className={`px-3 py-2 rounded-lg border text-[11px] ${
+                  remDrilldownFeedback.tone === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-900 dark:text-emerald-200'
+                    : 'bg-rose-50 border-rose-200 text-rose-900 dark:bg-rose-950/30 dark:border-rose-900 dark:text-rose-200'
+                }`}
+              >
+                {remDrilldownFeedback.text}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {remDrilldown.list.map((p) => (
+                <div
+                  key={p.id}
+                  className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-between"
+                >
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRemDrilldown(null);
+                        onOpenQuickPatient(p.id);
+                      }}
+                      className="font-medium text-rose-800 dark:text-rose-300 hover:underline text-left"
+                    >
+                      {p.fullName}
+                    </button>
+                    <div className="text-[11px] text-slate-500">
+                      {p.rutMasked} · {p.age}a · {p.sectorName}
+                    </div>
+                  </div>
+                  <span className="font-mono text-[11px]">{p.cvRisk.recordedRisk}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </SideDrawer>
     </div>
   );
