@@ -74,6 +74,8 @@ type ImportKind =
 const TARJETERO_CORE_OVERRIDES: Array<{ key: string; label: string; aliases: string[] }> = [
   { key: 'paciente', label: 'Paciente (RUT + Nombre)', aliases: ['Paciente'] },
   { key: 'fechaAtencion', label: 'F. Atención', aliases: ['F.Atención', 'F. Atención', 'Fecha Atención'] },
+  { key: 'horaRegistro', label: 'Hora del Registro', aliases: ['Hora del Registro', 'Hora Registro'] },
+  { key: 'folioAor', label: 'Folio AOR', aliases: ['Folio AOR', 'Folio'] },
   { key: 'fechaControl', label: 'Fecha Control', aliases: ['Fecha Control', 'F.Control'] },
   { key: 'sector', label: 'Sector Territorial', aliases: ['Sector', 'Sector Territorial'] },
   { key: 'edad', label: 'Edad (Años)', aliases: ['Edad Expresada en Años', 'Edad'] },
@@ -88,6 +90,8 @@ const TARJETERO_CORE_OVERRIDES: Array<{ key: string; label: string; aliases: str
   { key: 'fechaHolter', label: 'Fecha Último Holter', aliases: ['Fecha Último Holter', 'Fecha Holter', 'Fecha Ultimo Holter'] },
   { key: 'riesgoCv', label: 'Riesgo Cardiovascular', aliases: ['Riesgo Cardiovascular'] },
   { key: 'ecicep', label: 'Estrato ECICEP', aliases: ['Estratificación Riesgo Actual'] },
+  { key: 'hipoglicemiantes', label: 'Hipoglicemiantes Orales', aliases: ['Hipoglicemiantes Orales', 'Hipoglicemiantes'] },
+  { key: 'enalaprilLosartan', label: 'Enalapril, Losartán', aliases: ['Enalapril, Losartán', 'Enalapril, Losartan'] },
 ];
 
 const PIE_DIABETICO_CORE_OVERRIDES: Array<{ key: string; label: string; aliases: string[] }> = [

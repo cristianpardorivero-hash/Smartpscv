@@ -211,7 +211,10 @@ function isCapturedTruthy(value: string | number | null): boolean {
   if (value === null || value === undefined || value === '') return false;
   const norm = normalizeText(value);
   if (!norm) return false;
-  return !['0', 'no', 'false', 'sin', 'ninguna', 'ninguno', 'no aplica', 'na', 'n/a', 'no pertenece', 'chilena', 'chile'].includes(norm);
+  const stripped = norm.replace(/^\d{1,2}\s*[:.\-]\s*/, '').trim();
+  if (!stripped) return false;
+  const negatives = ['0', '00', 'no', 'false', 'sin', 'ninguna', 'ninguno', 'no aplica', 'na', 'n/a', 'no pertenece', 'chilena', 'chile'];
+  return !negatives.includes(norm) && !negatives.includes(stripped);
 }
 
 function daysUntilRef(dateStr: string | null | undefined, refDateMs: number): number | null {

@@ -577,6 +577,8 @@ export function executeNominalImport({
       }
 
       const encSummary = `${rec.attentionType} Tarjetero Cardiovascular${
+        rec.attentionTime ? ` · Hora: ${rec.attentionTime}` : ''
+      }${rec.folioAor ? ` · Folio AOR: ${rec.folioAor}` : ''}${
         rec.heartsProtocol !== null ? ` · Protocolo HEARTS: ${rec.heartsProtocol ? 'Sí' : 'No'}` : ''
       }${rec.nutritionalStatus ? ` · Est. Nutricional: ${rec.nutritionalStatus}` : ''}${
         rec.hypoglycemiaWarning ? ` · Hipoglicemia: ${rec.hypoglycemiaWarning}` : ''

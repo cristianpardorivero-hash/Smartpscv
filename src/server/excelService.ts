@@ -232,6 +232,9 @@ function cellValueToPrimitive(value: ExcelJS.CellValue): string | number | boole
     return value;
   }
   if (value instanceof Date) {
+    if (value.getUTCFullYear() <= 1900) {
+      return value.toISOString().slice(11, 19);
+    }
     return value.toISOString().slice(0, 10);
   }
   if (typeof value === 'object') {

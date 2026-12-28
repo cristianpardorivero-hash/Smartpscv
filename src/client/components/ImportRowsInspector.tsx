@@ -184,8 +184,12 @@ export function ImportRowsInspector({
         };
       }
 
-      const rawNum = base.rawFields['Nº'];
-      const excelRowNumber = typeof rawNum === 'number' ? rawNum : base.rowIndex + 1;
+      const rawNum = base.rawFields['Nº'] ?? base.rawFields['N°'];
+      const parsedNum = Number(rawNum);
+      const excelRowNumber =
+        rawNum !== null && rawNum !== undefined && rawNum !== '' && Number.isFinite(parsedNum)
+          ? parsedNum
+          : base.rowIndex + 1;
 
       return {
         rowIndex: base.rowIndex,

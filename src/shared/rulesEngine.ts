@@ -996,10 +996,39 @@ export function isCapturedColumnTruthy(patient: Patient, keys: string[]): boolea
     const raw = patient.capturedColumns[key]?.value;
     if (raw === null || raw === undefined || raw === '') continue;
     const norm = normalizeSimpleText(raw);
-    if (!norm || ['0', 'no', 'false', 'sin', 'ninguna', 'ninguno', 'no aplica'].includes(norm)) continue;
+    const stripped = norm.replace(/^\d{1,2}\s*[:.\-]\s*/, '').trim();
+    const negatives = ['0', '00', 'no', 'false', 'sin', 'ninguna', 'ninguno', 'no aplica', 'no pertenece'];
+    if (!norm || !stripped || negatives.includes(norm) || negatives.includes(stripped)) continue;
     return true;
   }
   return false;
+}
+
+function getCapturedColumnValueNorm(patient: Patient, keys: string[]): string {
+  if (!patient.capturedColumns) return '';
+  for (const key of keys) {
+    const raw = patient.capturedColumns[key]?.value;
+    if (raw !== null && raw !== undefined && String(raw).trim() !== '') {
+      return normalizeSimpleText(raw);
+    }
+  }
+  return '';
+}
+
+function hasCapturedIecaAra(patient: Patient): boolean {
+  if (!isCapturedColumnTruthy(patient, ['Enalapril, Losartán', 'Enalapril, Losartan'])) return false;
+  const norm = getCapturedColumnValueNorm(patient, ['Enalapril, Losartán', 'Enalapril, Losartan']);
+  if (!norm) return false;
+  const hasOralHypoOnly =
+    /\b(hipoglicemiant\w*|metformina|glibenclamida|glimepirida|sitagliptina|empagliflozina|dapagliflozina)\b/.test(norm) &&
+    !/\b(enalapril|losartan|valsartan|captopril|ramipril|telmisartan|ieca|ara)\b/.test(norm);
+  return !hasOralHypoOnly;
+}
+
+function hasCapturedOralHypoglycemic(patient: Patient): boolean {
+  if (isCapturedColumnTruthy(patient, ['Hipoglicemiantes Orales', 'Hipoglicemiantes'])) return true;
+  const enalCol = getCapturedColumnValueNorm(patient, ['Enalapril, Losartán', 'Enalapril, Losartan']);
+  return /\b(hipoglicemiant\w*|metformina|glibenclamida|glimepirida|sitagliptina|empagliflozina|dapagliflozina)\b/.test(enalCol);
 }
 
 export function isCapturedColumnExplicitFalse(patient: Patient, keys: string[]): boolean {
@@ -1356,10 +1385,11 @@ export function generatePatientNeeds(
   ).length;
   const hasTarjAntiHta =
     antihypertensiveCountAll > 0 ||
-    isCapturedColumnTruthy(patient, ['Enalapril, Losartán', 'Otros Antihipertensivos']);
+    hasCapturedIecaAra(patient) ||
+    isCapturedColumnTruthy(patient, ['Otros Antihipertensivos']);
   const hasDualAntiHta =
     antihypertensiveCountAll >= 2 ||
-    (isCapturedColumnTruthy(patient, ['Enalapril, Losartán']) &&
+    (hasCapturedIecaAra(patient) &&
       isCapturedColumnTruthy(patient, ['Otros Antihipertensivos']));
   const hasHTA = patient.diagnoses.some((d) => d.category === 'HTA' && d.isActive);
 
@@ -1416,7 +1446,7 @@ export function generatePatientNeeds(
       /metformina|glibenclamida|glimepirida|hipoglicemiant|sitagliptina|empagliflozina/i.test(
         `${m.drugName} ${m.activeIngredient}`
       )
-    ) || isCapturedColumnTruthy(patient, ['Hipoglicemiantes Orales']);
+    ) || hasCapturedOralHypoglycemic(patient);
   const recurrentHypoTarj = isCapturedColumnTruthy(patient, ['Hipoglicemia (3 Episodios en 1 año)']);
 
   if (hasDM2) {
@@ -1785,7 +1815,7 @@ export function generatePatientNeeds(
         isCapturedColumnTruthy(patient, ['Ácido Acetilsalicílico']);
       const hasIecaAra =
         activeMeds.some((m) => /enalapril|losart|valsart|captopril|ramipril|ieca|ara/i.test(`${m.drugName} ${m.activeIngredient}`)) ||
-        isCapturedColumnTruthy(patient, ['Enalapril, Losartán']);
+        hasCapturedIecaAra(patient);
       const heartsExplicitNo = isCapturedColumnExplicitFalse(patient, ['Usando Protocolo Hearts.']);
 
       const gaps: string[] = [];
@@ -2466,7 +2496,7 @@ export function computeDashboardMetrics(
       isCapturedColumnTruthy(p, ['Nefropatía'])
   );
   const dm2ErcIecaAraCount = dm2ErcList.filter(
-    (p) => matchesActiveMedication(p, 'ieca / ara-ii') || isCapturedColumnTruthy(p, ['Enalapril, Losartán', 'Enalapril, Losartan'])
+    (p) => matchesActiveMedication(p, 'ieca / ara-ii') || hasCapturedIecaAra(p)
   ).length;
 
   // Tamizaje Renal VFGe + RAC <= 12m por patología (IAAPS / Vía Clínica ERC)

@@ -36,6 +36,8 @@ export interface ParsedTarjeteroRecord {
   prestacion: string;
   attentionType: 'Ingreso' | 'Control';
   attentionDate: string;
+  attentionTime?: string | null;
+  folioAor?: string | null;
   controlDate: string;
   ecgDate: string | null;
   racDate: string | null;
@@ -248,6 +250,8 @@ const TARJETERO_SIGNATURE_HEADERS = [
   'prestacion',
   'enalapril losartan',
   'hipoglicemiantes orales',
+  'hora del registro',
+  'folio aor',
 ];
 
 export function detectTarjeteroHeaders(headers: string[]): boolean {
@@ -263,9 +267,11 @@ export function detectTarjeteroHeaders(headers: string[]): boolean {
 export const TARJETERO_CANONICAL_HEADERS = [
   'Nº',
   'F.Atención',
+  'Hora del Registro',
   'Rem',
   'Prestacion',
   'Estable.',
+  'Folio AOR',
   'Funcionario',
   'Tipo-Funcionario',
   'Paciente',
@@ -387,7 +393,13 @@ function isTruthyFlag(val: unknown): boolean {
   const s = String(val ?? '').trim();
   if (!s) return false;
   const low = normalizeHeader(s);
-  if (['0', 'no', 'false', 'sin', 'ninguna', 'ninguno'].includes(low)) return false;
+  const stripped = low.replace(/^\d{1,2}\s+/, '').trim();
+  if (
+    ['0', '00', 'no', 'false', 'sin', 'ninguna', 'ninguno', 'no aplica', 'no pertenece'].includes(low) ||
+    ['0', '00', 'no', 'false', 'sin', 'ninguna', 'ninguno', 'no aplica', 'no pertenece'].includes(stripped)
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -460,6 +472,22 @@ export function parseTarjeteroRow(
       pickCell(rawRow, norm, colMap, 'fechaAtencion', ['F.Atención', 'F. Atención', 'Fecha Atención']),
       fallbackCutDate
     ) || fallbackCutDate;
+
+  const rawAttentionTime = pickCell(rawRow, norm, colMap, 'horaRegistro', [
+    'Hora del Registro',
+    'Hora Registro',
+    'Hora Atención',
+    'Hora Atencion',
+  ]);
+  const attentionTime = String(rawAttentionTime ?? '').trim() || null;
+
+  const rawFolioAor = pickCell(rawRow, norm, colMap, 'folioAor', [
+    'Folio AOR',
+    'Folio',
+    'N° Folio',
+    'Nº Folio',
+  ]);
+  const folioAor = String(rawFolioAor ?? '').trim() || null;
 
   const controlDate =
     parseFlexibleClinicalDate(
@@ -706,26 +734,127 @@ export function parseTarjeteroRow(
     racDate
   );
 
-  // Medications
+  // Medications (soporta formato clásico y formato SISMAULE actualizado donde "Hipoglicemiantes Orales" puede venir dentro de "Enalapril, Losartán")
   const medications: TarjeteroParsedMed[] = [];
-  const medDefs: Array<{ aliases: string[]; defaultName: string; dose: string; heartsStep?: string }> = [
-    { aliases: ['Hipoglicemiantes Orales'], defaultName: 'Hipoglicemiantes Orales (Metformina / Otros)', dose: 'Esquema vigente' },
-    { aliases: ['Enalapril, Losartán', 'Enalapril, Losartan'], defaultName: 'Enalapril / Losartán', dose: 'Esquema vigente', heartsStep: 'Paso 1-2 HEARTS (IECA/ARA-II)' },
-    { aliases: ['Insulina'], defaultName: 'Insulina', dose: 'Esquema vigente' },
-    { aliases: ['Estatina'], defaultName: 'Estatina (Atorvastatina / Simvastatina)', dose: 'Esquema vigente' },
-    { aliases: ['Ácido Acetilsalicílico', 'Acido Acetilsalicilico'], defaultName: 'Ácido Acetilsalicílico (AAS)', dose: '100 mg/día' },
-    { aliases: ['Otros Antihipertensivos'], defaultName: 'Otros Antihipertensivos', dose: 'Esquema vigente', heartsStep: 'Terapia combinada HEARTS' },
+  const pushParsedMed = (med: TarjeteroParsedMed) => {
+    const key = `${normalizeHeader(med.drugName)}|${normalizeHeader(med.activeIngredient)}`;
+    if (!medications.some((m) => `${normalizeHeader(m.drugName)}|${normalizeHeader(m.activeIngredient)}` === key)) {
+      medications.push(med);
+    }
+  };
+  const classifyMedicationText = (
+    textVal: string,
+    defaultSpec: { defaultName: string; dose: string; heartsStep?: string }
+  ): TarjeteroParsedMed[] => {
+    const normVal = normalizeHeader(textVal);
+    if (!normVal) return [];
+    const matches: TarjeteroParsedMed[] = [];
+
+    const hasOralHypo =
+      /\b(hipoglicemiant\w*|metformina|glibenclamida|glimepirida|sitagliptina|empagliflozina|dapagliflozina|linagliptina|vildagliptina)\b/.test(
+        normVal
+      );
+    const hasIecaAra = /\b(enalapril|losartan|valsartan|captopril|ramipril|telmisartan|candesartan|irbesartan|ieca|ara)\b/.test(
+      normVal
+    );
+    const hasInsulin = /\b(insulina|nph|glargina|cristalina|detemir|aspart|lispro)\b/.test(normVal);
+    const hasStatin = /\b(estatina|atorvastatina|simvastatina|rosuvastatina|pravastatina|lovastatina)\b/.test(normVal);
+    const hasAas = /\b(acetilsalicilico|aspirina|aas|cardioaspirina|clopidogrel)\b/.test(normVal);
+
+    if (hasOralHypo) {
+      matches.push({
+        drugName: hasIecaAra || hasInsulin || hasStatin || hasAas ? 'Hipoglicemiantes Orales' : textVal,
+        activeIngredient: 'Hipoglicemiantes Orales (Metformina / Otros)',
+        dose: 'Esquema vigente',
+      });
+    }
+    if (hasIecaAra) {
+      matches.push({
+        drugName: hasOralHypo || hasInsulin || hasStatin || hasAas ? 'Enalapril, Losartán' : textVal,
+        activeIngredient: 'Enalapril / Losartán',
+        dose: 'Esquema vigente',
+        heartsStep: 'Paso 1-2 HEARTS (IECA/ARA-II)',
+      });
+    }
+    if (hasInsulin) {
+      matches.push({
+        drugName: hasOralHypo || hasIecaAra || hasStatin || hasAas ? 'Insulina' : textVal,
+        activeIngredient: 'Insulina',
+        dose: 'Esquema vigente',
+      });
+    }
+    if (hasStatin) {
+      matches.push({
+        drugName: hasOralHypo || hasIecaAra || hasInsulin || hasAas ? 'Estatina' : textVal,
+        activeIngredient: 'Estatina (Atorvastatina / Simvastatina)',
+        dose: 'Esquema vigente',
+      });
+    }
+    if (hasAas) {
+      matches.push({
+        drugName: hasOralHypo || hasIecaAra || hasInsulin || hasStatin ? 'Ácido Acetilsalicílico' : textVal,
+        activeIngredient: 'Ácido Acetilsalicílico (AAS)',
+        dose: '100 mg/día',
+      });
+    }
+
+    if (matches.length > 0) return matches;
+
+    return [
+      {
+        drugName: textVal.length > 2 && normVal !== 'si' ? textVal : defaultSpec.defaultName,
+        activeIngredient: defaultSpec.defaultName,
+        dose: defaultSpec.dose,
+        heartsStep: defaultSpec.heartsStep,
+      },
+    ];
+  };
+
+  const medDefs: Array<{ colKey: string; aliases: string[]; defaultName: string; dose: string; heartsStep?: string }> = [
+    {
+      colKey: 'hipoglicemiantes',
+      aliases: ['Hipoglicemiantes Orales', 'Hipoglicemiantes'],
+      defaultName: 'Hipoglicemiantes Orales (Metformina / Otros)',
+      dose: 'Esquema vigente',
+    },
+    {
+      colKey: 'enalaprilLosartan',
+      aliases: ['Enalapril, Losartán', 'Enalapril, Losartan'],
+      defaultName: 'Enalapril / Losartán',
+      dose: 'Esquema vigente',
+      heartsStep: 'Paso 1-2 HEARTS (IECA/ARA-II)',
+    },
+    { colKey: 'insulina', aliases: ['Insulina'], defaultName: 'Insulina', dose: 'Esquema vigente' },
+    {
+      colKey: 'estatina',
+      aliases: ['Estatina'],
+      defaultName: 'Estatina (Atorvastatina / Simvastatina)',
+      dose: 'Esquema vigente',
+    },
+    {
+      colKey: 'aas',
+      aliases: ['Ácido Acetilsalicílico', 'Acido Acetilsalicilico'],
+      defaultName: 'Ácido Acetilsalicílico (AAS)',
+      dose: '100 mg/día',
+    },
+    {
+      colKey: 'otrosAntihipertensivos',
+      aliases: ['Otros Antihipertensivos'],
+      defaultName: 'Otros Antihipertensivos',
+      dose: 'Esquema vigente',
+      heartsStep: 'Terapia combinada HEARTS',
+    },
   ];
   for (const md of medDefs) {
-    const rawVal = pickCell(rawRow, norm, colMap, md.defaultName, md.aliases);
+    let rawVal = pickCell(rawRow, norm, colMap, md.colKey, md.aliases);
+    if ((rawVal === undefined || rawVal === '') && colMap?.[md.defaultName]) {
+      rawVal = rawRow[colMap[md.defaultName]];
+    }
     if (isTruthyFlag(rawVal)) {
       const textVal = String(rawVal).trim();
-      medications.push({
-        drugName: textVal.length > 2 && normalizeHeader(textVal) !== 'si' ? textVal : md.defaultName,
-        activeIngredient: md.defaultName,
-        dose: md.dose,
-        heartsStep: md.heartsStep,
-      });
+      for (const classified of classifyMedicationText(textVal, md)) {
+        pushParsedMed(classified);
+      }
     }
   }
 
@@ -844,6 +973,8 @@ export function parseTarjeteroRow(
     prestacion,
     attentionType,
     attentionDate,
+    attentionTime,
+    folioAor,
     controlDate,
     ecgDate,
     racDate,

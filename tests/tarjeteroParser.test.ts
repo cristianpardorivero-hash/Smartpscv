@@ -10,6 +10,10 @@ import {
   PIE_DIABETICO_CANONICAL_HEADERS,
   TARJETERO_CANONICAL_HEADERS,
 } from '../src/shared/tarjeteroParser';
+import { buildCureptoSeedState } from '../src/server/seedCurepto';
+import { executeNominalImport } from '../src/server/importProcessor';
+import { generatePatientNeeds, isCapturedColumnTruthy } from '../src/shared/rulesEngine';
+import { computeRempOfficialMatrix } from '../src/shared/rempEngine';
 
 describe('Tarjetero Cardiovascular SISMAULE Parser & Normalizer', () => {
   it('detecta automáticamente encabezados oficiales del Tarjetero Cardiovascular', () => {
@@ -214,5 +218,124 @@ describe('Tarjetero Cardiovascular SISMAULE Parser & Normalizer', () => {
     expect(parsedDisc.deformity).toBe(true);
     expect(parsedDisc.dqNotes.some((n) => n.includes('Discrepancia en pauta Pie Diabético'))).toBe(true);
   });
+
+  it('soporta el nuevo esquema SISMAULE (Hora del Registro, Folio AOR, N°, 00: No e Hipoglicemiantes Orales en Enalapril, Losartán)', () => {
+    const newFormatRow = {
+      'N°': 1,
+      'F.Atención': '01-12-2026',
+      'Hora del Registro': '15:33:55',
+      Rem: 449,
+      Prestacion: '34637 Examenes Prestaciones Tarjeta Control Cardiovascular',
+      'Estable.': '16-106:Hospital de Curepto',
+      'Folio AOR': '30079085',
+      Funcionario: '20444129 CEA PARRAGUEZ GLADYS BELÉN',
+      'Tipo-Funcionario': 'MEDICO',
+      Paciente: '19367329 MUÑOZ JARA EDUARDO AUGUSTO',
+      'Benef.': 'S',
+      Previsión: 'FONASA',
+      'Clasificación Beneficiario Fonasa': 'D',
+      Sexo: 'M',
+      'Edad Expresada en Años': 41,
+      Sector: '2878',
+      'Resultado-Hemoglobina-Glicosilada': '9.2',
+      'Colesterol-Total': '150',
+      'Peso (kg)': '110.4',
+      'Talla (cm)': '186',
+      'Presión Arterial Sistólica': '140',
+      'Presión Arterial Diastólica': '89',
+      IMC: '42.96',
+      'Colesterol HDL (mg/dl)': '53',
+      'Colesterol LDL (mg/dl)': '89',
+      'Triglicéridos mg/dL': '75',
+      'Glicemia mg/dL': '216',
+      'Fecha Control': '1122026',
+      Creatinina: '.89',
+      'Velocidad de Filtración Glomerular (VFG)': '126',
+      'Razón Albúmina Creatinina (RAC)': '2.3',
+      'Fecha Último Electrocardiograma': '22026',
+      'Fecha Último RAC': '22026',
+      'Estado Nutricional': '4:Obesa',
+      'El usuario se considera Perteneciente a algún Pueblo Indígena u originario': '00: No',
+      'Riesgo Cardiovascular': 'Alto',
+      'ENFERMEDAD RENAL CRÓNICA - Pauta de detección': 'Sin Enfermedad Renal (S/ERC)',
+      'Población Migrante': 'No',
+      'Tipo de Atención': 'Control',
+      'Usando Protocolo Hearts.': 'No',
+      'Vigencia Fondo de Ojo': '2. No Vigente',
+      'Enalapril, Losartán': 'Hipoglicemiantes Orales',
+      Insulina: '',
+      Estatina: 'Estatina',
+      Sedentarismo: 'Sedentarismo',
+      Dislipidemia: 'Dislipidemia',
+      Obesidad: 'Obesidad',
+      Hipertensión: '',
+      Diabetes: 'Diabetes',
+      'Sin Complicaciones': 'Sin Complicaciones',
+    };
+
+    expect(detectTarjeteroHeaders(Object.keys(newFormatRow))).toBe(true);
+    const parsed = parseTarjeteroRow(newFormatRow, '2026-12-02', 0);
+    expect(parsed.valid).toBe(true);
+    expect(parsed.attentionDate).toBe('2026-12-01');
+    expect(parsed.attentionTime).toBe('15:33:55');
+    expect(parsed.folioAor).toBe('30079085');
+    expect(parsed.sectorName).toBe('2878');
+    expect(parsed.labs.find((l) => l.analyte === 'Creatinina')?.valueNumeric).toBe(0.89);
+
+    // Verifica que "Hipoglicemiantes Orales" en la columna "Enalapril, Losartán" NO se clasifique como IECA/ARA-II
+    const oralHypo = parsed.medications.find((m) => m.drugName === 'Hipoglicemiantes Orales');
+    expect(oralHypo).toBeDefined();
+    expect(oralHypo?.activeIngredient).toBe('Hipoglicemiantes Orales (Metformina / Otros)');
+    expect(oralHypo?.heartsStep).toBeUndefined();
+    expect(parsed.medications.some((m) => m.activeIngredient.includes('Enalapril'))).toBe(false);
+    expect(parsed.medications.some((m) => m.activeIngredient.includes('Estatina'))).toBe(true);
+
+    // Verificación end-to-end en importProcessor + rulesEngine + rempEngine
+    const state = buildCureptoSeedState();
+    const res = executeNominalImport({
+      state,
+      filename: 'tarjetero_nuevo.xlsx',
+      importType: 'Tarjetero Cardiovascular',
+      rows: [parsed],
+      institutionId: 'inst-curepto',
+      replaceSynthetic: true,
+      activeUser: state.users[0],
+      recomputePatientAndNeeds: () => {},
+    });
+    expect(res.job.insertedCount).toBe(1);
+    const importedPatient = state.patients[0];
+    expect(importedPatient.encounters[0].summary).toContain('Hora: 15:33:55');
+    expect(importedPatient.encounters[0].summary).toContain('Folio AOR: 30079085');
+
+    // "00: No" en Pueblo Indígena NO debe marcar indígena como true (ni en rulesEngine ni en rempEngine)
+    const patientWithIndigenousZero = {
+      ...importedPatient,
+      capturedColumns: {
+        ...(importedPatient.capturedColumns || {}),
+        'El usuario se considera Perteneciente a algún Pueblo Indígena u originario': {
+          value: '00: No',
+          sourceFile: 'tarjetero_nuevo.xlsx',
+          updatedAt: '2026-12-01',
+        },
+      },
+    };
+    expect(
+      isCapturedColumnTruthy(patientWithIndigenousZero, [
+        'El usuario se considera Perteneciente a algún Pueblo Indígena u originario',
+      ])
+    ).toBe(false);
+
+    // Motor clínico no debe suponer que tiene Enalapril/Losartán
+    const needs = generatePatientNeeds(patientWithIndigenousZero, state.clinicalRules, '2026-12-02');
+    expect(needs).toBeDefined();
+
+    // REM-P: indígenas = 0 y DM2 sin IECA/ARA-II falsos
+    const remp = computeRempOfficialMatrix([patientWithIndigenousZero], '2026-12-02');
+    const row12 = remp.rows.find((r) => r.excelRow === 12);
+    expect(row12?.indigenous).toEqual([0, 0]);
+    const row68 = remp.rows.find((r) => r.excelRow === 68);
+    expect(row68?.totals[0]).toBe(0);
+  });
 });
+
 
