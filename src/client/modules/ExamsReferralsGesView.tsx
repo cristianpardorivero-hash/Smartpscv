@@ -148,6 +148,11 @@ export function ExamsReferralsGesView({
   const [validityTab, setValidityTab] = useState<ExamValidityTab>('ALL');
   const [clinicalFilter, setClinicalFilter] = useState<'ALL' | 'Fuera de meta' | 'Dentro de meta' | 'Sin registro'>('ALL');
   const [sectorFilter, setSectorFilter] = useState<string>('ALL');
+  const [ageGroupFilter, setAgeGroupFilter] = useState<
+    'ALL' | '15-64' | '65+' | '65-79' | '80+' | 'UNDER_80' | 'CUSTOM'
+  >('ALL');
+  const [ageMin, setAgeMin] = useState<string>('');
+  const [ageMax, setAgeMax] = useState<string>('');
   const [valueMin, setValueMin] = useState<string>('');
   const [valueMax, setValueMax] = useState<string>('');
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
@@ -197,10 +202,45 @@ export function ExamsReferralsGesView({
     return 12;
   };
 
+  const parsedAgeMin = useMemo(() => {
+    const clean = ageMin.trim();
+    if (!clean) return null;
+    const n = Number(clean);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }, [ageMin]);
+
+  const parsedAgeMax = useMemo(() => {
+    const clean = ageMax.trim();
+    if (!clean) return null;
+    const n = Number(clean);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }, [ageMax]);
+
+  const isAgeRangeInverted =
+    ageGroupFilter === 'CUSTOM' &&
+    parsedAgeMin !== null &&
+    parsedAgeMax !== null &&
+    parsedAgeMin > parsedAgeMax;
+
+  const hasAgeFilter =
+    ageGroupFilter !== 'ALL' &&
+    (ageGroupFilter !== 'CUSTOM' || parsedAgeMin !== null || parsedAgeMax !== null);
+
   const baseExamRows = useMemo(() => {
     return patients
       .filter((p) => p.programStatus === 'Activo')
       .filter((p) => sectorFilter === 'ALL' || p.sectorName === sectorFilter)
+      .filter((p) => {
+        if (ageGroupFilter === 'ALL') return true;
+        if (ageGroupFilter === '15-64') return p.age >= 15 && p.age <= 64;
+        if (ageGroupFilter === '65+') return p.age >= 65;
+        if (ageGroupFilter === '65-79') return p.age >= 65 && p.age <= 79;
+        if (ageGroupFilter === '80+') return p.age >= 80;
+        if (ageGroupFilter === 'UNDER_80') return p.age < 80;
+        if (parsedAgeMin !== null && p.age < parsedAgeMin) return false;
+        if (parsedAgeMax !== null && p.age > parsedAgeMax) return false;
+        return true;
+      })
       .map((p) => {
         const computedNoHdl = selectedAnalyte === 'NoHDL' ? computeNonHdlCholesterol(p) : null;
         const lab =
@@ -244,7 +284,7 @@ export function ExamsReferralsGesView({
           urgencyScore: validityUrgency * 10 + clinicalUrgency,
         };
       });
-  }, [patients, selectedAnalyte, sectorFilter, cutDate]);
+  }, [patients, selectedAnalyte, sectorFilter, ageGroupFilter, parsedAgeMin, parsedAgeMax, cutDate]);
 
   const examKpis = useMemo(() => {
     let overdue = 0;
@@ -318,7 +358,20 @@ export function ExamsReferralsGesView({
 
   useEffect(() => {
     setExamPage(1);
-  }, [selectedAnalyte, validityTab, clinicalFilter, sectorFilter, valueMin, valueMax, patientSearch, sortBy, examPageSize]);
+  }, [
+    selectedAnalyte,
+    validityTab,
+    clinicalFilter,
+    sectorFilter,
+    ageGroupFilter,
+    ageMin,
+    ageMax,
+    valueMin,
+    valueMax,
+    patientSearch,
+    sortBy,
+    examPageSize,
+  ]);
 
   const totalExamPages = Math.max(1, Math.ceil(examRows.length / examPageSize));
   const safeExamPage = Math.min(examPage, totalExamPages);
@@ -1155,6 +1208,7 @@ export function ExamsReferralsGesView({
         rows: examRows.map((r) => ({
           Paciente: r.patient.fullName,
           RUT: r.patient.rutMasked,
+          Edad: r.patient.age,
           Sector: r.patient.sectorName,
           Examen: selectedAnalyte,
           Valor: r.lab?.valueNumeric ?? 'Sin registro',
@@ -1468,16 +1522,16 @@ export function ExamsReferralsGesView({
             type="button"
             onClick={() => setShowAdvancedFilters((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              showAdvancedFilters || sectorFilter !== 'ALL' || clinicalFilter !== 'ALL' || hasRangeFilter
+              showAdvancedFilters || sectorFilter !== 'ALL' || clinicalFilter !== 'ALL' || hasRangeFilter || hasAgeFilter
                 ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300'
                 : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             Filtros
-            {(sectorFilter !== 'ALL' || clinicalFilter !== 'ALL' || hasRangeFilter) && (
+            {(sectorFilter !== 'ALL' || clinicalFilter !== 'ALL' || hasRangeFilter || hasAgeFilter) && (
               <span className="font-mono text-[11px] font-semibold">
-                ({Number(sectorFilter !== 'ALL') + Number(clinicalFilter !== 'ALL') + Number(hasRangeFilter)})
+                ({Number(sectorFilter !== 'ALL') + Number(clinicalFilter !== 'ALL') + Number(hasRangeFilter) + Number(hasAgeFilter)})
               </span>
             )}
           </button>
@@ -1540,6 +1594,50 @@ export function ExamsReferralsGesView({
               <option value="Sin registro">Sin registro</option>
             </select>
 
+            <select
+              aria-label="Filtrar por edad"
+              value={ageGroupFilter}
+              onChange={(e) => setAgeGroupFilter(e.target.value as typeof ageGroupFilter)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+            >
+              <option value="ALL">Edad: Todas</option>
+              <option value="15-64">15–64 años</option>
+              <option value="65+">65 y más años</option>
+              <option value="65-79">65–79 años</option>
+              <option value="80+">80 y más años</option>
+              <option value="UNDER_80">Menores de 80 (&lt;80a)</option>
+              <option value="CUSTOM">Rango personalizado</option>
+            </select>
+
+            {ageGroupFilter === 'CUSTOM' && (
+              <div className="inline-flex flex-wrap items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950">
+                <span className="text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">
+                  Edad (años):
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={120}
+                  aria-label="Edad mínima"
+                  value={ageMin}
+                  onChange={(e) => setAgeMin(e.target.value)}
+                  placeholder="Ej: 45"
+                  className="w-16 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <span className="text-slate-400">a</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={120}
+                  aria-label="Edad máxima"
+                  value={ageMax}
+                  onChange={(e) => setAgeMax(e.target.value)}
+                  placeholder="Ej: 64"
+                  className="w-16 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            )}
+
             <div className="inline-flex flex-wrap items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950">
               <span className="text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">
                 Rango {selectedAnalyte} ({ANALYTE_META[selectedAnalyte].defaultUnit}):
@@ -1565,25 +1663,41 @@ export function ExamsReferralsGesView({
               />
             </div>
 
+            {isAgeRangeInverted && (
+              <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                La edad mínima es mayor que la máxima.
+              </span>
+            )}
             {isRangeInverted && (
               <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
                 El valor mínimo es mayor que el máximo.
               </span>
             )}
-            {hasRangeFilter && !isRangeInverted && (
+            {(hasRangeFilter || hasAgeFilter) && !isRangeInverted && !isAgeRangeInverted && (
               <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
                 {examRows.length} coinciden
               </span>
             )}
           </div>
 
-          {(sectorFilter !== 'ALL' || clinicalFilter !== 'ALL' || validityTab !== 'ALL' || hasRangeFilter || valueMin !== '' || valueMax !== '') && (
+          {(sectorFilter !== 'ALL' ||
+            clinicalFilter !== 'ALL' ||
+            validityTab !== 'ALL' ||
+            ageGroupFilter !== 'ALL' ||
+            ageMin !== '' ||
+            ageMax !== '' ||
+            hasRangeFilter ||
+            valueMin !== '' ||
+            valueMax !== '') && (
             <button
               type="button"
               onClick={() => {
                 setSectorFilter('ALL');
                 setClinicalFilter('ALL');
                 setValidityTab('ALL');
+                setAgeGroupFilter('ALL');
+                setAgeMin('');
+                setAgeMax('');
                 setValueMin('');
                 setValueMax('');
               }}
@@ -1599,12 +1713,15 @@ export function ExamsReferralsGesView({
       {examRows.length === 0 ? (
         <EmptyState
           title="Sin pacientes en el filtro actual"
-          description="Ajuste la vigencia REM, estado clínico, rango de valores o búsqueda para consultar otros registros."
+          description="Ajuste la vigencia REM, estado clínico, rango de edad, valores o búsqueda para consultar otros registros."
           actionLabel="Restablecer filtros"
           onAction={() => {
             setValidityTab('ALL');
             setClinicalFilter('ALL');
             setSectorFilter('ALL');
+            setAgeGroupFilter('ALL');
+            setAgeMin('');
+            setAgeMax('');
             setValueMin('');
             setValueMax('');
             setPatientSearch('');

@@ -27,7 +27,12 @@ import {
   X,
 } from 'lucide-react';
 import { ClinicalNeed, Patient, RoleDefinition } from '../../shared/types';
-import { classifyPatientCvStatus, CvCompensationQuickFilter } from '../../shared/rulesEngine';
+import {
+  classifyPatientCvStatus,
+  CvCompensationQuickFilter,
+  evaluateFootScreeningSummary,
+  evaluateRetinalScreeningSummary,
+} from '../../shared/rulesEngine';
 import { pscvApi } from '../api';
 import { PatientDrilldownFilter } from './DashboardView';
 import {
@@ -57,6 +62,8 @@ const COLUMN_LABELS: Record<string, string> = {
   dm2Compensated: 'Compensación DM2',
   ldlCompensated: 'Compensación LDL',
   renal: 'Etapa Renal KDIGO',
+  footScreening: 'Pie Diabético',
+  retinalScreening: 'Fondo de Ojo',
   lastContactAt: 'Último control',
   nextControlAt: 'Próximo control',
   openNeeds: 'Necesidades abiertas',
@@ -113,6 +120,12 @@ export function PatientsView({
   const [filterSector, setFilterSector] = useState(initialDrilldown?.sectorName || 'ALL');
   const [filterOpenNeedOnly, setFilterOpenNeedOnly] = useState(Boolean(initialDrilldown?.hasOpenNeed));
   const [filterAgeGroup, setFilterAgeGroup] = useState('ALL');
+  const [filterFoot, setFilterFoot] = useState<
+    'ALL' | 'HAS' | 'VIGENTE' | 'VENCIDA' | 'MISSING_ALL' | 'MISSING_DM2' | 'SIN_REGISTRO'
+  >('ALL');
+  const [filterRetinal, setFilterRetinal] = useState<
+    'ALL' | 'HAS' | 'VIGENTE' | 'VENCIDA' | 'PENDIENTE' | 'MISSING_ALL' | 'MISSING_DM2' | 'SIN_REGISTRO'
+  >('ALL');
 
   useEffect(() => {
     if (!initialDrilldown) return;
@@ -149,11 +162,70 @@ export function PatientsView({
     dm2Compensated: true,
     ldlCompensated: false,
     renal: true,
+    footScreening: true,
+    retinalScreening: true,
     lastContactAt: true,
     nextControlAt: false,
     openNeeds: true,
     responsibleName: true,
   });
+
+  const screeningByPatient = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        foot: ReturnType<typeof evaluateFootScreeningSummary>;
+        retinal: ReturnType<typeof evaluateRetinalScreeningSummary>;
+      }
+    >();
+    patients.forEach((p) => {
+      map.set(p.id, {
+        foot: evaluateFootScreeningSummary(p, effectiveCutDate),
+        retinal: evaluateRetinalScreeningSummary(p, effectiveCutDate),
+      });
+    });
+    return map;
+  }, [patients, effectiveCutDate]);
+
+  const screeningCounts = useMemo(() => {
+    let footHas = 0;
+    let footValid = 0;
+    let footMissingAll = 0;
+    let footMissingDm2 = 0;
+    let retinalHas = 0;
+    let retinalValid = 0;
+    let retinalMissingAll = 0;
+    let retinalMissingDm2 = 0;
+
+    patients.forEach((p) => {
+      if (p.programStatus !== 'Activo') return;
+      const entry = screeningByPatient.get(p.id);
+      if (!entry) return;
+      if (entry.foot.hasAnyAssessment) footHas++;
+      if (entry.foot.state === 'Vigente') footValid++;
+      if (entry.foot.isMissing) {
+        footMissingAll++;
+        if (entry.foot.isDm2) footMissingDm2++;
+      }
+      if (entry.retinal.hasPerformedExam) retinalHas++;
+      if (entry.retinal.state === 'Vigente') retinalValid++;
+      if (entry.retinal.isMissing) {
+        retinalMissingAll++;
+        if (entry.retinal.isDm2) retinalMissingDm2++;
+      }
+    });
+
+    return {
+      footHas,
+      footValid,
+      footMissingAll,
+      footMissingDm2,
+      retinalHas,
+      retinalValid,
+      retinalMissingAll,
+      retinalMissingDm2,
+    };
+  }, [patients, screeningByPatient]);
 
   const openNeedsByPatient = useMemo(() => {
     const map = new Map<string, ClinicalNeed[]>();
@@ -283,6 +355,26 @@ export function PatientsView({
       if (filterAgeGroup === '15-64' && (p.age < 15 || p.age >= 65)) return false;
       if (filterAgeGroup === '65-79' && (p.age < 65 || p.age >= 80)) return false;
       if (filterAgeGroup === '80+' && p.age < 80) return false;
+
+      if (filterFoot !== 'ALL' || filterRetinal !== 'ALL') {
+        const scr = screeningByPatient.get(p.id);
+        if (!scr) return false;
+        if (filterFoot === 'HAS' && !scr.foot.hasAnyAssessment) return false;
+        if (filterFoot === 'VIGENTE' && scr.foot.state !== 'Vigente') return false;
+        if (filterFoot === 'VENCIDA' && scr.foot.state !== 'Vencida') return false;
+        if (filterFoot === 'MISSING_ALL' && !scr.foot.isMissing) return false;
+        if (filterFoot === 'MISSING_DM2' && (!scr.foot.isDm2 || !scr.foot.isMissing)) return false;
+        if (filterFoot === 'SIN_REGISTRO' && scr.foot.state !== 'Sin registro') return false;
+
+        if (filterRetinal === 'HAS' && !scr.retinal.hasPerformedExam) return false;
+        if (filterRetinal === 'VIGENTE' && scr.retinal.state !== 'Vigente') return false;
+        if (filterRetinal === 'VENCIDA' && scr.retinal.state !== 'Vencida') return false;
+        if (filterRetinal === 'PENDIENTE' && scr.retinal.state !== 'Pendiente') return false;
+        if (filterRetinal === 'MISSING_ALL' && !scr.retinal.isMissing) return false;
+        if (filterRetinal === 'MISSING_DM2' && (!scr.retinal.isDm2 || !scr.retinal.isMissing)) return false;
+        if (filterRetinal === 'SIN_REGISTRO' && scr.retinal.state !== 'Sin registro') return false;
+      }
+
       return true;
     });
   }, [
@@ -305,6 +397,9 @@ export function PatientsView({
     filterSector,
     filterOpenNeedOnly,
     filterAgeGroup,
+    filterFoot,
+    filterRetinal,
+    screeningByPatient,
     openNeedCounts,
     openNeedsByPatient,
     effectiveCutDate,
@@ -487,6 +582,87 @@ export function PatientsView({
         header: 'Renal',
         cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span>,
       }),
+      columnHelper.accessor(
+        (row) => {
+          const foot = screeningByPatient.get(row.id)?.foot;
+          if (!foot) return 'Sin registro';
+          return foot.state === 'Vigente'
+            ? `Vigente (${foot.riskLabel})`
+            : foot.state === 'Vencida'
+            ? `Vencida (${foot.riskLabel})`
+            : foot.isDm2
+            ? 'Falta (DM2)'
+            : 'Sin registro';
+        },
+        {
+          id: 'footScreening',
+          header: 'Pie Diabético',
+          cell: (info) => {
+            const foot = screeningByPatient.get(info.row.original.id)?.foot;
+            if (!foot) return <StatusIndicator tone="neutral" label="Sin registro" />;
+            const tone =
+              foot.state === 'Vigente'
+                ? 'success'
+                : foot.state === 'Vencida'
+                ? 'danger'
+                : foot.isDm2
+                ? 'warning'
+                : 'neutral';
+            const label =
+              foot.state === 'Vigente'
+                ? foot.riskLabel
+                : foot.state === 'Vencida'
+                ? `Vencida · ${foot.riskLabel}`
+                : foot.isDm2
+                ? 'Falta (DM2)'
+                : 'Sin registro';
+            return (
+              <div className="space-y-0.5">
+                <StatusIndicator tone={tone} label={label} />
+                {foot.assessedAt && (
+                  <div className="text-[10px] font-mono text-slate-500 tabular-nums">
+                    {foot.assessedAt.slice(0, 10)}
+                  </div>
+                )}
+              </div>
+            );
+          },
+        }
+      ),
+      columnHelper.accessor(
+        (row) => {
+          const ret = screeningByPatient.get(row.id)?.retinal;
+          if (!ret) return 'Sin registro';
+          return ret.state === 'Sin registro' && ret.isDm2 ? 'Falta (DM2)' : ret.statusLabel;
+        },
+        {
+          id: 'retinalScreening',
+          header: 'Fondo de Ojo',
+          cell: (info) => {
+            const ret = screeningByPatient.get(info.row.original.id)?.retinal;
+            if (!ret) return <StatusIndicator tone="neutral" label="Sin registro" />;
+            const tone =
+              ret.state === 'Vigente'
+                ? 'success'
+                : ret.state === 'Vencida'
+                ? 'danger'
+                : ret.state === 'Pendiente' || ret.isDm2
+                ? 'warning'
+                : 'neutral';
+            const label = ret.state === 'Sin registro' && ret.isDm2 ? 'Falta (DM2)' : ret.statusLabel;
+            return (
+              <div className="space-y-0.5">
+                <StatusIndicator tone={tone} label={label} />
+                {ret.examDate && (
+                  <div className="text-[10px] font-mono text-slate-500 tabular-nums">
+                    {ret.examDate.slice(0, 10)}
+                  </div>
+                )}
+              </div>
+            );
+          },
+        }
+      ),
       columnHelper.accessor('lastContactAt', {
         header: 'Último control',
         cell: (info) => <span className="font-mono text-xs tabular-nums">{info.getValue().slice(0, 10)}</span>,
@@ -518,7 +694,7 @@ export function PatientsView({
         cell: (info) => <span className="text-xs text-slate-600 dark:text-slate-400">{info.getValue()}</span>,
       }),
     ],
-    [selectedIds, openNeedCounts, onOpenRecord, onOpenQuickPatient]
+    [selectedIds, openNeedCounts, screeningByPatient, onOpenRecord, onOpenQuickPatient]
   );
 
   const table = useLegacyTable({
@@ -542,7 +718,8 @@ export function PatientsView({
     const list = selectedList.length > 0 ? filteredPatients.filter((p) => selectedIds[p.id]) : filteredPatients;
     try {
       await pscvApi.downloadServerPatientsXlsx({
-        filename: `nomina_pscv_filtrada_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        cutDate: effectiveCutDate,
+        filename: `nomina_pscv_filtrada_${effectiveCutDate}.xlsx`,
         patientIds: list.map((p) => p.id),
       });
     } finally {
@@ -569,6 +746,8 @@ export function PatientsView({
     setFilterSector('ALL');
     setFilterOpenNeedOnly(false);
     setFilterAgeGroup('ALL');
+    setFilterFoot('ALL');
+    setFilterRetinal('ALL');
     onClearDrilldown();
   };
 
@@ -753,6 +932,66 @@ export function PatientsView({
           </div>
         </div>
       </div>
+
+      {/* Quick Screening Filter Bar: Pie Diabético & Fondo de Ojo */}
+      <Surface className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="font-semibold text-slate-700 dark:text-slate-300">
+            Tamizajes Pie y Retinopatía:
+          </span>
+          <select
+            aria-label="Filtrar por evaluación de Pie Diabético"
+            value={filterFoot}
+            onChange={(e) => setFilterFoot(e.target.value as typeof filterFoot)}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs ${
+              filterFoot !== 'ALL'
+                ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 font-medium'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+            }`}
+          >
+            <option value="ALL">Pie Diabético: Todos</option>
+            <option value="HAS">Tuvieron eval. Pie ({screeningCounts.footHas})</option>
+            <option value="VIGENTE">Eval. Pie vigente ({screeningCounts.footValid})</option>
+            <option value="VENCIDA">Eval. Pie vencida</option>
+            <option value="MISSING_DM2">DM2 sin eval. Pie vigente ({screeningCounts.footMissingDm2})</option>
+            <option value="MISSING_ALL">Les falta eval. Pie — todos ({screeningCounts.footMissingAll})</option>
+            <option value="SIN_REGISTRO">Sin registro eval. Pie</option>
+          </select>
+
+          <select
+            aria-label="Filtrar por Fondo de Ojo"
+            value={filterRetinal}
+            onChange={(e) => setFilterRetinal(e.target.value as typeof filterRetinal)}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs ${
+              filterRetinal !== 'ALL'
+                ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 font-medium'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+            }`}
+          >
+            <option value="ALL">Fondo de Ojo: Todos</option>
+            <option value="HAS">Tienen Fondo de Ojo ({screeningCounts.retinalHas})</option>
+            <option value="VIGENTE">Fondo de Ojo vigente ({screeningCounts.retinalValid})</option>
+            <option value="VENCIDA">Fondo de Ojo vencido / no vigente</option>
+            <option value="PENDIENTE">Fondo de Ojo solicitado / pendiente</option>
+            <option value="MISSING_DM2">DM2 sin Fondo de Ojo vigente ({screeningCounts.retinalMissingDm2})</option>
+            <option value="MISSING_ALL">Les falta Fondo de Ojo — todos ({screeningCounts.retinalMissingAll})</option>
+            <option value="SIN_REGISTRO">Sin registro Fondo de Ojo</option>
+          </select>
+        </div>
+
+        {(filterFoot !== 'ALL' || filterRetinal !== 'ALL') && (
+          <button
+            type="button"
+            onClick={() => {
+              setFilterFoot('ALL');
+              setFilterRetinal('ALL');
+            }}
+            className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-300 font-medium hover:underline"
+          >
+            <X className="w-3.5 h-3.5" /> Quitar filtro de tamizaje
+          </button>
+        )}
+      </Surface>
 
       {selectedList.length > 0 && (
         <Surface className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-800">

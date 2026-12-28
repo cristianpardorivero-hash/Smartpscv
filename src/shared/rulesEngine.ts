@@ -3092,6 +3092,186 @@ export function recomputePatientClinicalState(patient: Patient, cutDate: string)
   };
 }
 
+export interface FootScreeningSummary {
+  state: 'Vigente' | 'Vencida' | 'Sin registro';
+  hasAnyAssessment: boolean;
+  isMissing: boolean;
+  riskLabel: string;
+  assessedAt: string | null;
+  nextDueAt: string | null;
+  isDm2: boolean;
+}
+
+export interface RetinalScreeningSummary {
+  state: 'Vigente' | 'Vencida' | 'Pendiente' | 'Sin registro';
+  hasPerformedExam: boolean;
+  isMissing: boolean;
+  statusLabel: string;
+  examDate: string | null;
+  nextDueAt: string | null;
+  isDm2: boolean;
+}
+
+export function evaluateFootScreeningSummary(patient: Patient, cutDate: string): FootScreeningSummary {
+  const isDm2 = patient.diagnoses.some((d) => d.isActive && d.category === 'DM2');
+  const rawFoot = getCapturedColumnValueNorm(patient, [
+    'Estimación del Riesgo de Ulceración del Pie en personas con Diabetes',
+    'Estimacion del Riesgo de Ulceracion del Pie en personas con Diabetes',
+    'Riesgo Pie Diabético',
+  ]);
+
+  if (patient.foot && patient.foot.riskCategory !== 'No evaluado') {
+    const assessedAt = patient.foot.assessedAt || null;
+    const nextDueAt = patient.foot.nextDueAt || null;
+    const isValid = nextDueAt
+      ? nextDueAt >= cutDate
+      : assessedAt
+      ? daysBetween(assessedAt, cutDate) <= 365
+      : true;
+    return {
+      state: isValid ? 'Vigente' : 'Vencida',
+      hasAnyAssessment: true,
+      isMissing: !isValid,
+      riskLabel: patient.foot.riskCategory,
+      assessedAt,
+      nextDueAt,
+      isDm2,
+    };
+  }
+
+  if (
+    rawFoot &&
+    !rawFoot.includes('no evaluado') &&
+    !rawFoot.includes('no aplica') &&
+    !rawFoot.includes('sin registro') &&
+    !rawFoot.includes('sin dato') &&
+    rawFoot !== 'no' &&
+    rawFoot !== '00: no'
+  ) {
+    const riskLabel = rawFoot.includes('maximo')
+      ? 'Máximo / Pie ulcerado'
+      : rawFoot.includes('alto')
+      ? 'Alto'
+      : rawFoot.includes('moderado')
+      ? 'Moderado'
+      : rawFoot.includes('bajo')
+      ? 'Bajo'
+      : 'Evaluado';
+    return {
+      state: 'Vigente',
+      hasAnyAssessment: true,
+      isMissing: false,
+      riskLabel,
+      assessedAt: patient.lastContactAt ? patient.lastContactAt.slice(0, 10) : null,
+      nextDueAt: null,
+      isDm2,
+    };
+  }
+
+  return {
+    state: 'Sin registro',
+    hasAnyAssessment: false,
+    isMissing: true,
+    riskLabel: 'Sin registro',
+    assessedAt: null,
+    nextDueAt: null,
+    isDm2,
+  };
+}
+
+export function evaluateRetinalScreeningSummary(patient: Patient, cutDate: string): RetinalScreeningSummary {
+  const isDm2 = patient.diagnoses.some((d) => d.isActive && d.category === 'DM2');
+  const rawFondo = getCapturedColumnValueNorm(patient, ['Vigencia Fondo de Ojo']);
+  const hasCapturedExpired = rawFondo.includes('no vigente') || rawFondo.includes('vencid');
+  const hasCapturedValid = !hasCapturedExpired && rawFondo.includes('vigente');
+
+  const performedStatuses = new Set([
+    'Realizado',
+    'Resultado pendiente',
+    'Resultado informado',
+    'Seguimiento completado',
+  ]);
+
+  if (patient.retinal && performedStatuses.has(patient.retinal.status) && !hasCapturedExpired) {
+    const examDate = patient.retinal.examDate || null;
+    const nextDueAt = patient.retinal.nextDueAt || null;
+    const retinalText = normalizeSimpleText(
+      `${patient.retinal.retinopathyGrade || ''} ${patient.retinal.result || ''}`
+    );
+    const hasRetinopathyDiag =
+      patient.diagnoses.some((d) => d.isActive && normalizeSimpleText(d.conditionLabel).includes('retinopat')) ||
+      isCapturedColumnTruthy(patient, ['Retinopatía Diabética']);
+    const retinalNegative =
+      Boolean(retinalText) &&
+      (retinalText.includes('sin retinopatia') || retinalText.includes('normal')) &&
+      !hasRetinopathyDiag;
+    const maxDays = retinalNegative ? 730 : 365;
+
+    const expired =
+      patient.retinal.gesStatus === 'Vencida' ||
+      (nextDueAt ? nextDueAt < cutDate : examDate ? daysBetween(examDate, cutDate) > maxDays : false);
+
+    return {
+      state: expired ? 'Vencida' : 'Vigente',
+      hasPerformedExam: true,
+      isMissing: expired,
+      statusLabel: expired ? 'Vencido' : 'Vigente',
+      examDate,
+      nextDueAt,
+      isDm2,
+    };
+  }
+
+  if (hasCapturedValid) {
+    return {
+      state: 'Vigente',
+      hasPerformedExam: true,
+      isMissing: false,
+      statusLabel: 'Vigente',
+      examDate: patient.retinal?.examDate || (patient.lastContactAt ? patient.lastContactAt.slice(0, 10) : null),
+      nextDueAt: patient.retinal?.nextDueAt || null,
+      isDm2,
+    };
+  }
+
+  if (hasCapturedExpired || patient.retinal?.gesStatus === 'Vencida') {
+    return {
+      state: 'Vencida',
+      hasPerformedExam: Boolean(patient.retinal?.examDate),
+      isMissing: true,
+      statusLabel: 'No vigente',
+      examDate: patient.retinal?.examDate || null,
+      nextDueAt: patient.retinal?.nextDueAt || null,
+      isDm2,
+    };
+  }
+
+  if (patient.retinal) {
+    const isPendingNonValid =
+      patient.retinal.status === 'Pendiente de indicación' &&
+      (patient.retinal.result || '').toLowerCase().includes('no vigente');
+    return {
+      state: isPendingNonValid ? 'Vencida' : 'Pendiente',
+      hasPerformedExam: false,
+      isMissing: true,
+      statusLabel: isPendingNonValid ? 'No vigente' : patient.retinal.status,
+      examDate: patient.retinal.examDate || null,
+      nextDueAt: patient.retinal.nextDueAt || null,
+      isDm2,
+    };
+  }
+
+  return {
+    state: 'Sin registro',
+    hasPerformedExam: false,
+    isMissing: true,
+    statusLabel: 'Sin registro',
+    examDate: null,
+    nextDueAt: null,
+    isDm2,
+  };
+}
+
 export function computeKdigoMatrix(patients: Patient[]): Record<string, number> {
   const active = patients.filter((p) => p.programStatus === 'Activo');
   const grid: Record<string, number> = {};

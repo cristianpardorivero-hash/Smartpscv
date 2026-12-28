@@ -91,7 +91,9 @@ import {
   addDaysIso,
   computeCkdEpi2021,
   computeExamValidity,
+  evaluateFootScreeningSummary,
   evaluateLabClinicalStatus,
+  evaluateRetinalScreeningSummary,
   recomputePatientClinicalState,
 } from './src/shared/rulesEngine';
 import {
@@ -3777,8 +3779,11 @@ app.post(
           })
         : rawScopedPatients;
 
+    const exportCutDate = effectiveCutDate ?? state.defaultCutDate;
     const rows = scopedPatients.map((p) => {
       const hasDiag = (cat: string) => p.diagnoses.some((d) => d.isActive && d.category === cat);
+      const footSummary = evaluateFootScreeningSummary(p, exportCutDate);
+      const retinalSummary = evaluateRetinalScreeningSummary(p, exportCutDate);
       return {
         ID_Interno: p.id,
         ID_SISMAULE_Seudonimizado: p.externalEhrId,
@@ -3803,6 +3808,15 @@ app.post(
         Compensacion_DM2: p.dm2Compensated,
         Compensacion_LDL: p.ldlCompensated,
         Etapa_Renal_KDIGO: `${p.renal.gStage}/${p.renal.aStage}`,
+        Evaluacion_Pie_Diabetico:
+          footSummary.state === 'Vigente'
+            ? `Vigente (${footSummary.riskLabel})`
+            : footSummary.state === 'Vencida'
+            ? `Vencida (${footSummary.riskLabel})`
+            : 'Sin registro',
+        Fecha_Pie_Diabetico: footSummary.assessedAt ? footSummary.assessedAt.slice(0, 10) : 'Sin fecha',
+        Fondo_de_Ojo: retinalSummary.statusLabel,
+        Fecha_Fondo_de_Ojo: retinalSummary.examDate ? retinalSummary.examDate.slice(0, 10) : 'Sin fecha',
         Responsable: p.responsibleName,
       };
     });

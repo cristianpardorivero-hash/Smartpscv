@@ -15,10 +15,12 @@ import {
   computeREMP4Breakdown,
   evaluateCohort,
   evaluateDM2Compensation,
+  evaluateFootScreeningSummary,
   evaluateHTACompensation,
   evaluateLabClinicalStatus,
   evaluateNutritionalStatus,
   evaluateRenalStatus,
+  evaluateRetinalScreeningSummary,
   evaluateTargetStatus,
   generatePatientNeeds,
   getExpectedControlIntervalDays,
@@ -708,5 +710,87 @@ describe('PSCV Intelligence PRO — Motor Central de Reglas y Estadísticas', ()
       counts[bucket] += 1;
     }
     expect(counts.COMPENSADO + counts.EN_SEGUIMIENTO + counts.ALTA_SOSPECHA).toBe(activeSeed.length);
+  });
+
+  it('evalúa correctamente vigencia y brecha nominal de Pie Diabético y Fondo de Ojo', () => {
+    const pFootStub = structuredClone(seed.patients[0]);
+    pFootStub.foot = {
+      id: 'foot-pod-stub',
+      assessedAt: '2026-10-01',
+      ulcerHistory: false,
+      amputationHistory: false,
+      monofilamentLeft: 'No evaluado',
+      monofilamentRight: 'No evaluado',
+      pulsesStatus: 'No evaluado',
+      deformities: 'Sin registro de pauta Pie Diabético',
+      skinStatus: 'Íntegra',
+      riskCategory: 'No evaluado',
+      lesions: [],
+      podologyDate: '2026-10-01',
+      nextDueAt: null,
+    };
+    delete pFootStub.capturedColumns;
+    const stubRes = evaluateFootScreeningSummary(pFootStub, cutDate);
+    expect(stubRes.state).toBe('Sin registro');
+    expect(stubRes.hasAnyAssessment).toBe(false);
+    expect(stubRes.isMissing).toBe(true);
+
+    const pFootExpired = structuredClone(pFootStub);
+    pFootExpired.foot = {
+      ...pFootStub.foot,
+      assessedAt: '2025-01-10',
+      riskCategory: 'Moderado',
+      nextDueAt: '2025-07-10',
+    };
+    const expiredFootRes = evaluateFootScreeningSummary(pFootExpired, cutDate);
+    expect(expiredFootRes.state).toBe('Vencida');
+    expect(expiredFootRes.hasAnyAssessment).toBe(true);
+    expect(expiredFootRes.isMissing).toBe(true);
+
+    const pFootValid = structuredClone(pFootStub);
+    pFootValid.foot = {
+      ...pFootStub.foot,
+      assessedAt: '2026-09-01',
+      riskCategory: 'Bajo',
+      nextDueAt: '2027-09-01',
+    };
+    const validFootRes = evaluateFootScreeningSummary(pFootValid, cutDate);
+    expect(validFootRes.state).toBe('Vigente');
+    expect(validFootRes.isMissing).toBe(false);
+
+    const pRetPending = structuredClone(seed.patients[0]);
+    delete pRetPending.capturedColumns;
+    pRetPending.retinal = {
+      id: 'ret-1',
+      status: 'Pendiente de indicación',
+      examType: 'Pendiente',
+      examDate: null,
+      result: '2. No vigente',
+      retinopathyGrade: 'Sin clasificar',
+      provider: 'Sin derivación',
+      nextDueAt: null,
+      gesStatus: 'Próxima a vencer',
+    };
+    const retPendingRes = evaluateRetinalScreeningSummary(pRetPending, cutDate);
+    expect(retPendingRes.state).toBe('Vencida');
+    expect(retPendingRes.hasPerformedExam).toBe(false);
+    expect(retPendingRes.isMissing).toBe(true);
+
+    const pRetDone = structuredClone(pRetPending);
+    pRetDone.retinal = {
+      id: 'ret-2',
+      status: 'Resultado informado',
+      examType: 'Retinografía digital',
+      examDate: '2025-04-01',
+      result: 'Sin retinopatía',
+      retinopathyGrade: 'Normal',
+      provider: 'UAPO',
+      nextDueAt: null,
+      gesStatus: 'Vigente',
+    };
+    const retDoneRes = evaluateRetinalScreeningSummary(pRetDone, cutDate);
+    expect(retDoneRes.state).toBe('Vigente');
+    expect(retDoneRes.hasPerformedExam).toBe(true);
+    expect(retDoneRes.isMissing).toBe(false);
   });
 });
