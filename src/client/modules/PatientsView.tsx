@@ -18,6 +18,7 @@ import {
   Download,
   FolderPlus,
   HeartPulse,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   User,
@@ -285,6 +286,48 @@ export function PatientsView({
     if (filterStatus === 'Activo') return 'Activo';
     return 'ALL';
   }, [filterStatus, filterMissedOnly, filterOpenNeedOnly]);
+
+  const activeAdvancedFilterCount = useMemo(() => {
+    let count = 0;
+    if (filterStatus !== 'Activo') count++;
+    if (filterDiagnosis !== 'ALL') count++;
+    if (filterRisk !== 'ALL') count++;
+    if (filterCvQuickStatus !== 'ALL') count++;
+    if (filterEcicep !== 'ALL') count++;
+    if (filterHta !== 'ALL') count++;
+    if (filterDm2 !== 'ALL') count++;
+    if (filterLdl !== 'ALL') count++;
+    if (filterRenalG !== 'ALL' || filterRenalIncomplete) count++;
+    if (filterRurality !== 'ALL') count++;
+    if (filterSex !== 'ALL') count++;
+    if (filterAgeGroup !== 'ALL') count++;
+    if (filterSector !== 'ALL' || filterWithoutSector) count++;
+    return count;
+  }, [
+    filterStatus,
+    filterDiagnosis,
+    filterRisk,
+    filterCvQuickStatus,
+    filterEcicep,
+    filterHta,
+    filterDm2,
+    filterLdl,
+    filterRenalG,
+    filterRenalIncomplete,
+    filterRurality,
+    filterSex,
+    filterAgeGroup,
+    filterSector,
+    filterWithoutSector,
+  ]);
+
+  const hasAnyFilter =
+    activeAdvancedFilterCount > 0 ||
+    filterMissedOnly ||
+    filterOpenNeedOnly ||
+    filterFoot !== 'ALL' ||
+    filterRetinal !== 'ALL' ||
+    search.trim() !== '';
 
   const handleSegmentChange = (seg: string) => {
     setFilterMissedOnly(false);
@@ -887,14 +930,14 @@ export function PatientsView({
           <button
             type="button"
             onClick={() => setShowAdvancedFilters((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap ${
-              showAdvancedFilters
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap tabular-nums ${
+              showAdvancedFilters || activeAdvancedFilterCount > 0
                 ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300'
                 : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            Filtros
+            <span>Filtros{activeAdvancedFilterCount > 0 ? ` (${activeAdvancedFilterCount})` : ''}</span>
           </button>
 
           <div className="relative">
@@ -936,20 +979,20 @@ export function PatientsView({
         </div>
       </div>
 
-      {/* Quick Screening Filter Bar: Pie Diabético & Fondo de Ojo */}
-      <Surface className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+      {/* Quick Screening & Priority Toggles Strip */}
+      <Surface className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="font-semibold text-slate-700 dark:text-slate-300">
-            Tamizajes Pie y Retinopatía:
+            Tamizajes DM2:
           </span>
           <select
             aria-label="Filtrar por evaluación de Pie Diabético"
             value={filterFoot}
             onChange={(e) => setFilterFoot(e.target.value as typeof filterFoot)}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs ${
+            className={`h-8 px-2.5 rounded-lg border text-xs transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
               filterFoot !== 'ALL'
                 ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 font-medium'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200'
             }`}
           >
             <option value="ALL">Pie Diabético: Todos</option>
@@ -965,10 +1008,10 @@ export function PatientsView({
             aria-label="Filtrar por Fondo de Ojo"
             value={filterRetinal}
             onChange={(e) => setFilterRetinal(e.target.value as typeof filterRetinal)}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs ${
+            className={`h-8 px-2.5 rounded-lg border text-xs transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
               filterRetinal !== 'ALL'
                 ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 font-medium'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200'
             }`}
           >
             <option value="ALL">Fondo de Ojo: Todos</option>
@@ -982,18 +1025,44 @@ export function PatientsView({
           </select>
         </div>
 
-        {(filterFoot !== 'ALL' || filterRetinal !== 'ALL') && (
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setFilterFoot('ALL');
-              setFilterRetinal('ALL');
-            }}
-            className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-300 font-medium hover:underline"
+            aria-pressed={filterMissedOnly}
+            onClick={() => setFilterMissedOnly((v) => !v)}
+            className={`h-8 px-3 rounded-lg border text-xs font-medium transition-colors tabular-nums ${
+              filterMissedOnly
+                ? 'border-rose-400 dark:border-rose-600 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
           >
-            <X className="w-3.5 h-3.5" /> Quitar filtro de tamizaje
+            Solo inasistentes ({patientSummary.missedCount})
           </button>
-        )}
+
+          <button
+            type="button"
+            aria-pressed={filterOpenNeedOnly}
+            onClick={() => setFilterOpenNeedOnly((v) => !v)}
+            className={`h-8 px-3 rounded-lg border text-xs font-medium transition-colors tabular-nums ${
+              filterOpenNeedOnly
+                ? 'border-amber-400 dark:border-amber-600 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+          >
+            Con necesidades abiertas ({patientSummary.withNeeds})
+          </button>
+
+          {hasAnyFilter && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-rose-700 dark:text-rose-300 font-medium hover:bg-rose-50/70 dark:hover:bg-rose-950/30 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Limpiar
+            </button>
+          )}
+        </div>
       </Surface>
 
       {selectedList.length > 0 && (
@@ -1026,157 +1095,301 @@ export function PatientsView({
       )}
 
       {showAdvancedFilters && (
-        <Surface className="p-3.5">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="ALL">Estado: Todos</option>
-              <option value="Activo">Estado: Activo</option>
-              <option value="Fallecido">Estado: Fallecido</option>
-              <option value="Trasladado">Estado: Trasladado</option>
-              <option value="Abandono">Estado: Abandono</option>
-              <option value="Pasivo">Estado: Pasivo</option>
-              <option value="Alta clínica">Estado: Alta clínica</option>
-              <option value="Derivado nivel secundario">Estado: Derivado nivel sec.</option>
-              <option value="Rechazo voluntario">Estado: Rechazo voluntario</option>
-              <option value="Egresado">Estado: Egresado (Otro)</option>
-              <option value="INACTIVE_GROUP">Inactivos / Egresados (Todos)</option>
-            </select>
-            <select
-              value={filterDiagnosis}
-              onChange={(e) => setFilterDiagnosis(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="ALL">Diagnóstico: Todos</option>
-              <option value="HTA">HTA</option>
-              <option value="DM2">DM2</option>
-              <option value="Dislipidemia">Dislipidemia</option>
-              <option value="ERC">ERC</option>
-              <option value="IAM">IAM (Prev. Sec.)</option>
-              <option value="ACV">ACV (Prev. Sec.)</option>
-              <option value="IC">IC (Insuf. Cardíaca)</option>
-            </select>
-            <select
-              value={filterRisk}
-              onChange={(e) => setFilterRisk(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="ALL">Riesgo CV: Todos</option>
-              <option value="HIGH_GROUP">Alto y Muy Alto</option>
-              <option value="Bajo">Bajo</option>
-              <option value="Moderado">Moderado</option>
-              <option value="Alto">Alto</option>
-              <option value="Muy Alto">Muy Alto</option>
-              <option value="No evaluable">No evaluable</option>
-            </select>
-            <select
-              value={filterCvQuickStatus}
-              onChange={(e) => setFilterCvQuickStatus(e.target.value as CvCompensationQuickFilter)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="ALL">Estado RCV: Todos</option>
-              <option value="COMPENSADO">Riesgo CV compensado</option>
-              <option value="EN_SEGUIMIENTO">En seguimiento</option>
-              <option value="ALTA_SOSPECHA">Alta sospecha descomp.</option>
-            </select>
-            <select
-              value={filterEcicep}
-              onChange={(e) => setFilterEcicep(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="ALL">ECICEP: Todos</option>
-              <option value="G0">G0</option>
-              <option value="G1">G1</option>
-              <option value="G2">G2</option>
-              <option value="G3">G3</option>
-            </select>
-            <select
-              value={filterHta}
-              onChange={(e) => setFilterHta(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="ALL">HTA: Todos</option>
-              <option value="Compensado">HTA Compensado</option>
-              <option value="No compensado">HTA No compensado</option>
-              <option value="No evaluable">HTA No evaluable</option>
-            </select>
-            <select
-              value={filterDm2}
-              onChange={(e) => setFilterDm2(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="ALL">DM2: Todos</option>
-              <option value="Compensado">DM2 Compensado</option>
-              <option value="No compensado">DM2 No compensado</option>
-              <option value="No evaluable">DM2 No evaluable</option>
-            </select>
-            <select
-              value={filterRurality}
-              onChange={(e) => setFilterRurality(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="ALL">Ruralidad: Todas</option>
-              <option value="Urbano">Urbano</option>
-              <option value="Rural">Rural</option>
-            </select>
-            <select
-              value={filterSex}
-              onChange={(e) => setFilterSex(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="ALL">Sexo: Todos</option>
-              <option value="Femenino">Femenino</option>
-              <option value="Masculino">Masculino</option>
-            </select>
-            <select
-              value={filterAgeGroup}
-              onChange={(e) => setFilterAgeGroup(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="ALL">Grupo etario: Todos</option>
-              <option value="15-64">15–64 años</option>
-              <option value="65-79">65–79 años</option>
-              <option value="80+">80 y más años</option>
-            </select>
-            <select
-              value={filterRenalG}
-              onChange={(e) => setFilterRenalG(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
-            >
-              <option value="ALL">Etapa Renal G: Todas</option>
-              <option value="G1">G1</option>
-              <option value="G2">G2</option>
-              <option value="G3a">G3a</option>
-              <option value="G3b">G3b</option>
-              <option value="G4">G4</option>
-              <option value="G5">G5</option>
-            </select>
-            <label className="flex items-center gap-2 px-2 py-1.5">
-              <input
-                type="checkbox"
-                checked={filterMissedOnly}
-                onChange={(e) => setFilterMissedOnly(e.target.checked)}
-              />
-              <span>Solo inasistentes</span>
-            </label>
-            <label className="flex items-center gap-2 px-2 py-1.5">
-              <input
-                type="checkbox"
-                checked={filterOpenNeedOnly}
-                onChange={(e) => setFilterOpenNeedOnly(e.target.checked)}
-              />
-              <span>Con necesidades abiertas</span>
-            </label>
+        <Surface className="p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                Filtros clínicos y territoriales
+              </span>
+              <span className="text-slate-400" aria-hidden="true">·</span>
+              <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                {activeAdvancedFilterCount === 0
+                  ? 'Vista estándar (Activos)'
+                  : `${activeAdvancedFilterCount} filtro(s) aplicado(s)`}
+              </span>
+              <span className="text-slate-400" aria-hidden="true">·</span>
+              <span className="font-medium text-slate-700 dark:text-slate-300 tabular-nums">
+                {filteredPatients.length} resultado(s)
+              </span>
+            </div>
+
             <button
               type="button"
+              disabled={!hasAnyFilter}
               onClick={resetFilters}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-colors"
             >
-              Limpiar filtros
+              <RotateCcw className="w-3.5 h-3.5" />
+              Restablecer filtros
             </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Estado en programa
+              </label>
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterStatus !== 'Activo'
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todos los estados</option>
+                <option value="Activo">Activo (Vigente)</option>
+                <option value="Fallecido">Fallecido</option>
+                <option value="Trasladado">Trasladado</option>
+                <option value="Abandono">Abandono</option>
+                <option value="Pasivo">Pasivo</option>
+                <option value="Alta clínica">Alta clínica</option>
+                <option value="Derivado nivel secundario">Derivado nivel sec.</option>
+                <option value="Rechazo voluntario">Rechazo voluntario</option>
+                <option value="Egresado">Egresado (Otro)</option>
+                <option value="INACTIVE_GROUP">Inactivos / Egresados (Todos)</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Diagnóstico
+              </label>
+              <select
+                value={filterDiagnosis}
+                onChange={(e) => setFilterDiagnosis(e.target.value)}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterDiagnosis !== 'ALL'
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todos</option>
+                <option value="HTA">HTA</option>
+                <option value="DM2">DM2</option>
+                <option value="Dislipidemia">Dislipidemia</option>
+                <option value="ERC">ERC</option>
+                <option value="IAM">IAM (Prev. Sec.)</option>
+                <option value="ACV">ACV (Prev. Sec.)</option>
+                <option value="IC">IC (Insuf. Cardíaca)</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Riesgo Cardiovascular
+              </label>
+              <select
+                value={filterRisk}
+                onChange={(e) => setFilterRisk(e.target.value)}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterRisk !== 'ALL'
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todos</option>
+                <option value="HIGH_GROUP">Alto y Muy Alto</option>
+                <option value="Bajo">Bajo</option>
+                <option value="Moderado">Moderado</option>
+                <option value="Alto">Alto</option>
+                <option value="Muy Alto">Muy Alto</option>
+                <option value="No evaluable">No evaluable</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Estado RCV
+              </label>
+              <select
+                value={filterCvQuickStatus}
+                onChange={(e) => setFilterCvQuickStatus(e.target.value as CvCompensationQuickFilter)}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterCvQuickStatus !== 'ALL'
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todos</option>
+                <option value="COMPENSADO">Riesgo CV compensado</option>
+                <option value="EN_SEGUIMIENTO">En seguimiento</option>
+                <option value="ALTA_SOSPECHA">Alta sospecha descomp.</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Compensación HTA
+              </label>
+              <select
+                value={filterHta}
+                onChange={(e) => setFilterHta(e.target.value)}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterHta !== 'ALL'
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todos</option>
+                <option value="Compensado">Compensado</option>
+                <option value="No compensado">No compensado</option>
+                <option value="No evaluable">No evaluable</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Compensación DM2
+              </label>
+              <select
+                value={filterDm2}
+                onChange={(e) => setFilterDm2(e.target.value)}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterDm2 !== 'ALL'
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todos</option>
+                <option value="Compensado">Compensado</option>
+                <option value="No compensado">No compensado</option>
+                <option value="No evaluable">No evaluable</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Compensación LDL
+              </label>
+              <select
+                value={filterLdl}
+                onChange={(e) => setFilterLdl(e.target.value)}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterLdl !== 'ALL'
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todos</option>
+                <option value="Compensado">Compensado</option>
+                <option value="No compensado">No compensado</option>
+                <option value="No evaluable">No evaluable</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Etapa Renal KDIGO
+              </label>
+              <select
+                value={filterRenalIncomplete ? 'INCOMPLETE' : filterRenalG}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'INCOMPLETE') {
+                    setFilterRenalIncomplete(true);
+                    setFilterRenalG('ALL');
+                  } else {
+                    setFilterRenalIncomplete(false);
+                    setFilterRenalG(val);
+                  }
+                }}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterRenalG !== 'ALL' || filterRenalIncomplete
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todas</option>
+                <option value="INCOMPLETE">Evaluación incompleta</option>
+                <option value="G1">G1</option>
+                <option value="G2">G2</option>
+                <option value="G3a">G3a</option>
+                <option value="G3b">G3b</option>
+                <option value="G4">G4</option>
+                <option value="G5">G5</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Estrato ECICEP
+              </label>
+              <select
+                value={filterEcicep}
+                onChange={(e) => setFilterEcicep(e.target.value)}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterEcicep !== 'ALL'
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todos</option>
+                <option value="G0">G0</option>
+                <option value="G1">G1</option>
+                <option value="G2">G2</option>
+                <option value="G3">G3</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Grupo etario
+              </label>
+              <select
+                value={filterAgeGroup}
+                onChange={(e) => setFilterAgeGroup(e.target.value)}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterAgeGroup !== 'ALL'
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todas las edades</option>
+                <option value="15-64">15–64 años</option>
+                <option value="65-79">65–79 años</option>
+                <option value="80+">80 y más años</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Sexo
+              </label>
+              <select
+                value={filterSex}
+                onChange={(e) => setFilterSex(e.target.value)}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterSex !== 'ALL'
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todos</option>
+                <option value="Femenino">Femenino</option>
+                <option value="Masculino">Masculino</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Ruralidad
+              </label>
+              <select
+                value={filterRurality}
+                onChange={(e) => setFilterRurality(e.target.value)}
+                className={`w-full h-9 px-2.5 rounded-lg border text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                  filterRurality !== 'ALL'
+                    ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/60 dark:bg-indigo-950/30 text-indigo-900 dark:text-indigo-200 font-medium'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+                }`}
+              >
+                <option value="ALL">Todas</option>
+                <option value="Urbano">Urbano</option>
+                <option value="Rural">Rural</option>
+              </select>
+            </div>
           </div>
         </Surface>
       )}

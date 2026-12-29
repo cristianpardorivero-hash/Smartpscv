@@ -3341,6 +3341,123 @@ app.post(
   }
 );
 
+const targetItemSchema = z.object({
+  indicatorCode: z.enum([
+    'COMP_HTA',
+    'COMP_DM2',
+    'TAM_RENAL',
+    'EVAL_PIE',
+    'TAM_RETINO',
+    'COMP_LDL',
+  ]),
+  indicatorName: z.string().trim().min(3).max(160),
+  targetPercent: z.number().finite().min(1).max(100),
+  normativeSource: z.string().trim().min(2).max(220),
+});
+
+const targetsUpdateSchema = z.object({
+  institutionId: z.string().trim().min(2).max(80).optional(),
+  periodYear: z.number().int().min(2020).max(2035),
+  reason: z.string().trim().max(300).optional(),
+  targets: z.array(targetItemSchema).min(1).max(12),
+});
+
+app.put(
+  '/api/targets',
+  requirePerm((r) => r.canManageRules || r.code === 'DIRECCION'),
+  (req, res) => {
+    const parsed = targetsUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Parámetros de programación de metas inválidos (porcentajes entre 1% y 100%).' });
+      return;
+    }
+    const authed = req as unknown as AuthedRequest;
+    const state = repo.getState();
+
+    const requestedInstId =
+      parsed.data.institutionId && parsed.data.institutionId !== 'ALL'
+        ? parsed.data.institutionId
+        : authed.activeUser.institutionId !== 'ALL'
+        ? authed.activeUser.institutionId
+        : state.institutions[0]?.id || 'inst-curepto';
+
+    const institutionExists = state.institutions.some((inst) => inst.id === requestedInstId);
+    if (!institutionExists) {
+      res.status(404).json({ error: 'Establecimiento no encontrado.' });
+      return;
+    }
+
+    if (
+      authed.activeUser.institutionId !== 'ALL' &&
+      requestedInstId !== authed.activeUser.institutionId
+    ) {
+      res.status(403).json({ error: 'Acceso denegado: solo puede programar metas de su establecimiento.' });
+      return;
+    }
+
+    const previousSnapshot = state.institutionalTargets
+      .filter((t) => t.institutionId === requestedInstId)
+      .map((t) => ({
+        indicatorCode: t.indicatorCode,
+        targetPercent: t.targetPercent,
+        periodYear: t.periodYear,
+      }));
+
+    const seenCodes = new Set<string>();
+    for (const item of parsed.data.targets) {
+      if (seenCodes.has(item.indicatorCode)) continue;
+      seenCodes.add(item.indicatorCode);
+      const roundedPct = Math.round(item.targetPercent * 10) / 10;
+      const existing = state.institutionalTargets.find(
+        (t) => t.institutionId === requestedInstId && t.indicatorCode === item.indicatorCode
+      );
+      if (existing) {
+        existing.indicatorName = item.indicatorName;
+        existing.targetPercent = roundedPct;
+        existing.periodYear = parsed.data.periodYear;
+        existing.normativeSource = item.normativeSource;
+      } else {
+        state.institutionalTargets.push({
+          id: `tgt-${requestedInstId}-${item.indicatorCode.toLowerCase()}-${crypto.randomUUID().slice(0, 6)}`,
+          institutionId: requestedInstId,
+          indicatorCode: item.indicatorCode,
+          indicatorName: item.indicatorName,
+          targetPercent: roundedPct,
+          periodYear: parsed.data.periodYear,
+          normativeSource: item.normativeSource,
+        });
+      }
+    }
+
+    const updatedSnapshot = state.institutionalTargets
+      .filter((t) => t.institutionId === requestedInstId)
+      .map((t) => ({
+        indicatorCode: t.indicatorCode,
+        targetPercent: t.targetPercent,
+        periodYear: t.periodYear,
+      }));
+
+    repo.save();
+    repo.appendAudit({
+      user: authed.activeUser,
+      actionType: 'ACTUALIZACION_METAS_INSTITUCIONALES',
+      entityType: 'InstitutionalTarget',
+      entityId: requestedInstId,
+      previousState: previousSnapshot,
+      newState: updatedSnapshot,
+      reason:
+        parsed.data.reason?.trim() ||
+        `Programación de metas institucionales ${parsed.data.periodYear} (${seenCodes.size} indicadores)`,
+      ...authed.reqMeta,
+    });
+
+    res.json({
+      institutionId: requestedInstId,
+      institutionalTargets: state.institutionalTargets,
+    });
+  }
+);
+
 const normativeDocSchema = z.object({
   title: z.string().trim().min(3).max(240),
   issuer: z.string().trim().min(2).max(120).default('MINSAL'),

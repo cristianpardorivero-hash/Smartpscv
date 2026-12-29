@@ -19,6 +19,7 @@ import {
   Shield,
   ShieldCheck,
   Sliders,
+  Target,
   Unplug,
   User,
   UserCheck,
@@ -42,6 +43,7 @@ import {
   IncidentSeverity,
   IncidentStatus,
   Institution,
+  InstitutionalTarget,
   NormativeDocument,
   Patient,
   PrivacyGovernanceConfig,
@@ -56,6 +58,7 @@ import {
   UserAccount,
 } from '../../shared/types';
 import { pscvApi } from '../api';
+import { InstitutionalTargetsEditor } from '../components/TargetsConfigModal';
 import { RoleProfilesConfigPanel } from './RoleProfilesConfigPanel';
 import {
   ConfirmDialog,
@@ -76,6 +79,9 @@ export function GovernanceAdminView({
   rolesCatalog,
   institutions,
   sectors,
+  institutionalTargets = [],
+  selectedInstitutionId,
+  userInstitutionId,
   patients = [],
   privacyPolicy,
   arcopRequests = [],
@@ -89,6 +95,7 @@ export function GovernanceAdminView({
   onDocCreated,
   onUserUpdated,
   onGovernanceUpdated,
+  onTargetsUpdated,
   onDemoReset,
 }: {
   mode: 'biblioteca' | 'reglas' | 'usuarios' | 'auditoria' | 'privacidad' | 'configuracion';
@@ -98,6 +105,9 @@ export function GovernanceAdminView({
   rolesCatalog: Record<RoleCode, RoleDefinition>;
   institutions: Institution[];
   sectors: Sector[];
+  institutionalTargets?: InstitutionalTarget[];
+  selectedInstitutionId?: string;
+  userInstitutionId?: string;
   patients?: Patient[];
   privacyPolicy?: PrivacyGovernanceConfig;
   arcopRequests?: ArcopRequest[];
@@ -111,6 +121,7 @@ export function GovernanceAdminView({
   onDocCreated: (doc: NormativeDocument) => void;
   onUserUpdated?: (user: UserAccount) => void;
   onGovernanceUpdated?: () => void;
+  onTargetsUpdated?: () => void;
   onDemoReset: () => Promise<void>;
 }) {
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
@@ -2835,6 +2846,39 @@ export function GovernanceAdminView({
           icon={<ShieldCheck className="w-4 h-4" />}
         />
       </div>
+
+      {/* Programación de Metas Institucionales (IAAPS / MINSAL / Local) */}
+      <Surface className="p-5 text-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-start gap-2.5">
+            <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400">
+              <Target className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Programación de Metas Institucionales
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Configure los porcentajes objetivo por establecimiento para HTA, DM2, tamizaje renal, pie diabético, retinopatía y colesterol LDL.
+              </p>
+            </div>
+          </div>
+          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+            6 indicadores principales
+          </span>
+        </div>
+
+        <InstitutionalTargetsEditor
+          targets={institutionalTargets}
+          institutions={institutions}
+          selectedInstitutionId={selectedInstitutionId}
+          userInstitutionId={userInstitutionId}
+          roleDef={roleDef}
+          onSaved={() => {
+            onTargetsUpdated?.();
+          }}
+        />
+      </Surface>
 
       {/* Conexión a Base de Datos PostgreSQL (Intranet / Institucional) */}
       <Surface className="p-5 text-xs space-y-4">

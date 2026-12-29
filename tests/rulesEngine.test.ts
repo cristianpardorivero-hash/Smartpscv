@@ -37,6 +37,11 @@ import { computeRempOfficialMatrix } from '../src/shared/rempEngine';
 import { evaluatePatientsRedFlags } from '../src/shared/pscvDeterministicCopilot';
 import { buildCureptoSeedState } from '../src/server/seedCurepto';
 import { ROLES_CATALOG } from '../src/shared/roles';
+import {
+  canManageInstitutionalTargets,
+  resolveScopedTargets,
+  STANDARD_TARGET_CODES,
+} from '../src/shared/targets';
 
 describe('PSCV Intelligence PRO — Motor Central de Reglas y Estadísticas', () => {
   const seed = buildCureptoSeedState();
@@ -839,5 +844,54 @@ describe('PSCV Intelligence PRO — Motor Central de Reglas y Estadísticas', ()
       expect(computeRempOfficialMatrix([discharged], cutDate).activePatientsEvaluated).toBe(0);
       expect(evaluatePatientsRedFlags([discharged], cutDate)).toHaveLength(0);
     }
+  });
+
+  it('resuelve metas institucionales por establecimiento, completa indicadores faltantes y actualiza brechas al reprogramar', () => {
+    const resolvedCurepto = resolveScopedTargets(seed.institutionalTargets, 'inst-curepto', 2026);
+    expect(resolvedCurepto.map((t) => t.indicatorCode)).toEqual(
+      expect.arrayContaining(STANDARD_TARGET_CODES)
+    );
+
+    // Simula un establecimiento con metas propias distintas a las de Curepto
+    const customTargets = [
+      ...seed.institutionalTargets,
+      {
+        id: 'tgt-licanten-hta',
+        institutionId: 'inst-licanten',
+        indicatorCode: 'COMP_HTA',
+        indicatorName: 'Compensación Hipertensión Arterial',
+        targetPercent: 80,
+        periodYear: 2026,
+        normativeSource: 'Compromiso Local Licantén 2026',
+      },
+      {
+        id: 'tgt-licanten-retino',
+        institutionId: 'inst-licanten',
+        indicatorCode: 'TAM_RETINO',
+        indicatorName: 'Tamizaje Retinopatía Diabética (Fondo de Ojo)',
+        targetPercent: 70,
+        periodYear: 2026,
+        normativeSource: 'Compromiso Local Licantén 2026',
+      },
+    ];
+
+    const resolvedLicanten = resolveScopedTargets(customTargets, 'inst-licanten', 2026);
+    const htaLic = evaluateTargetStatus(75, 'COMP_HTA', resolvedLicanten);
+    expect(htaLic.targetPercent).toBe(80);
+    expect(htaLic.gapPercent).toBe(-5);
+    expect(htaLic.status).toBe('Brecha moderada');
+
+    const retinoLic = evaluateTargetStatus(72, 'TAM_RETINO', resolvedLicanten);
+    expect(retinoLic.targetPercent).toBe(70);
+    expect(retinoLic.gapPercent).toBe(2);
+    expect(retinoLic.status).toBe('En meta');
+
+    // Control de permisos para programar metas institucionales
+    expect(canManageInstitutionalTargets(ROLES_CATALOG.ADMIN_INSTITUCIONAL)).toBe(true);
+    expect(canManageInstitutionalTargets(ROLES_CATALOG.DIRECCION)).toBe(true);
+    expect(canManageInstitutionalTargets(ROLES_CATALOG.REFERENTE_PSCV)).toBe(true);
+    expect(canManageInstitutionalTargets(ROLES_CATALOG.MEDICO)).toBe(false);
+    expect(canManageInstitutionalTargets(ROLES_CATALOG.SOME)).toBe(false);
+    expect(canManageInstitutionalTargets(ROLES_CATALOG.CONSULTA_AUTORIZADA)).toBe(false);
   });
 });

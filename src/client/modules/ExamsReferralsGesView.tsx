@@ -148,6 +148,9 @@ export function ExamsReferralsGesView({
   const [validityTab, setValidityTab] = useState<ExamValidityTab>('ALL');
   const [clinicalFilter, setClinicalFilter] = useState<'ALL' | 'Fuera de meta' | 'Dentro de meta' | 'Sin registro'>('ALL');
   const [sectorFilter, setSectorFilter] = useState<string>('ALL');
+  const [diagnosisFilter, setDiagnosisFilter] = useState<
+    'ALL' | 'DM2' | 'HTA' | 'DM2_AND_HTA' | 'DM2_ONLY' | 'HTA_ONLY'
+  >('ALL');
   const [ageGroupFilter, setAgeGroupFilter] = useState<
     'ALL' | '15-64' | '65+' | '65-79' | '80+' | 'UNDER_80' | 'CUSTOM'
   >('ALL');
@@ -231,6 +234,17 @@ export function ExamsReferralsGesView({
       .filter((p) => p.programStatus === 'Activo')
       .filter((p) => sectorFilter === 'ALL' || p.sectorName === sectorFilter)
       .filter((p) => {
+        if (diagnosisFilter === 'ALL') return true;
+        const hasDm2 = p.diagnoses.some((d) => d.isActive && d.category === 'DM2');
+        const hasHta = p.diagnoses.some((d) => d.isActive && d.category === 'HTA');
+        if (diagnosisFilter === 'DM2') return hasDm2;
+        if (diagnosisFilter === 'HTA') return hasHta;
+        if (diagnosisFilter === 'DM2_AND_HTA') return hasDm2 && hasHta;
+        if (diagnosisFilter === 'DM2_ONLY') return hasDm2 && !hasHta;
+        if (diagnosisFilter === 'HTA_ONLY') return hasHta && !hasDm2;
+        return true;
+      })
+      .filter((p) => {
         if (ageGroupFilter === 'ALL') return true;
         if (ageGroupFilter === '15-64') return p.age >= 15 && p.age <= 64;
         if (ageGroupFilter === '65+') return p.age >= 65;
@@ -284,7 +298,16 @@ export function ExamsReferralsGesView({
           urgencyScore: validityUrgency * 10 + clinicalUrgency,
         };
       });
-  }, [patients, selectedAnalyte, sectorFilter, ageGroupFilter, parsedAgeMin, parsedAgeMax, cutDate]);
+  }, [
+    patients,
+    selectedAnalyte,
+    sectorFilter,
+    diagnosisFilter,
+    ageGroupFilter,
+    parsedAgeMin,
+    parsedAgeMax,
+    cutDate,
+  ]);
 
   const examKpis = useMemo(() => {
     let overdue = 0;
@@ -363,6 +386,7 @@ export function ExamsReferralsGesView({
     validityTab,
     clinicalFilter,
     sectorFilter,
+    diagnosisFilter,
     ageGroupFilter,
     ageMin,
     ageMax,
@@ -1522,16 +1546,29 @@ export function ExamsReferralsGesView({
             type="button"
             onClick={() => setShowAdvancedFilters((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              showAdvancedFilters || sectorFilter !== 'ALL' || clinicalFilter !== 'ALL' || hasRangeFilter || hasAgeFilter
+              showAdvancedFilters ||
+              sectorFilter !== 'ALL' ||
+              diagnosisFilter !== 'ALL' ||
+              clinicalFilter !== 'ALL' ||
+              hasRangeFilter ||
+              hasAgeFilter
                 ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300'
                 : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             Filtros
-            {(sectorFilter !== 'ALL' || clinicalFilter !== 'ALL' || hasRangeFilter || hasAgeFilter) && (
+            {(sectorFilter !== 'ALL' ||
+              diagnosisFilter !== 'ALL' ||
+              clinicalFilter !== 'ALL' ||
+              hasRangeFilter ||
+              hasAgeFilter) && (
               <span className="font-mono text-[11px] font-semibold">
-                ({Number(sectorFilter !== 'ALL') + Number(clinicalFilter !== 'ALL') + Number(hasRangeFilter) + Number(hasAgeFilter)})
+                ({Number(sectorFilter !== 'ALL') +
+                  Number(diagnosisFilter !== 'ALL') +
+                  Number(clinicalFilter !== 'ALL') +
+                  Number(hasRangeFilter) +
+                  Number(hasAgeFilter)})
               </span>
             )}
           </button>
@@ -1580,6 +1617,24 @@ export function ExamsReferralsGesView({
                   Sector {s}
                 </option>
               ))}
+            </select>
+
+            <select
+              aria-label="Filtrar por diabetes o hipertensión"
+              value={diagnosisFilter}
+              onChange={(e) => setDiagnosisFilter(e.target.value as typeof diagnosisFilter)}
+              className={`px-2.5 py-1.5 rounded-lg border text-xs ${
+                diagnosisFilter !== 'ALL'
+                  ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 font-medium'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950'
+              }`}
+            >
+              <option value="ALL">Diabetes / HTA: Todos</option>
+              <option value="DM2">Diabetes (DM2)</option>
+              <option value="HTA">Hipertensión (HTA)</option>
+              <option value="DM2_AND_HTA">DM2 + HTA (Ambas)</option>
+              <option value="DM2_ONLY">Solo DM2 (sin HTA)</option>
+              <option value="HTA_ONLY">Solo HTA (sin DM2)</option>
             </select>
 
             <select
@@ -1681,6 +1736,7 @@ export function ExamsReferralsGesView({
           </div>
 
           {(sectorFilter !== 'ALL' ||
+            diagnosisFilter !== 'ALL' ||
             clinicalFilter !== 'ALL' ||
             validityTab !== 'ALL' ||
             ageGroupFilter !== 'ALL' ||
@@ -1693,6 +1749,7 @@ export function ExamsReferralsGesView({
               type="button"
               onClick={() => {
                 setSectorFilter('ALL');
+                setDiagnosisFilter('ALL');
                 setClinicalFilter('ALL');
                 setValidityTab('ALL');
                 setAgeGroupFilter('ALL');
@@ -1713,10 +1770,11 @@ export function ExamsReferralsGesView({
       {examRows.length === 0 ? (
         <EmptyState
           title="Sin pacientes en el filtro actual"
-          description="Ajuste la vigencia REM, estado clínico, rango de edad, valores o búsqueda para consultar otros registros."
+          description="Ajuste la vigencia REM, diagnóstico (DM2/HTA), estado clínico, rango de edad, valores o búsqueda para consultar otros registros."
           actionLabel="Restablecer filtros"
           onAction={() => {
             setValidityTab('ALL');
+            setDiagnosisFilter('ALL');
             setClinicalFilter('ALL');
             setSectorFilter('ALL');
             setAgeGroupFilter('ALL');

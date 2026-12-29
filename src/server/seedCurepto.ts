@@ -1064,6 +1064,24 @@ export function buildCureptoSeedState(): DatabaseState {
       periodYear: 2026,
       normativeSource: 'Orientación Técnica PSCV MINSAL',
     },
+    {
+      id: 'tgt-retino',
+      institutionId: 'inst-curepto',
+      indicatorCode: 'TAM_RETINO',
+      indicatorName: 'Tamizaje Retinopatía Diabética (Fondo de Ojo)',
+      targetPercent: 80,
+      periodYear: 2026,
+      normativeSource: 'Orientación Técnica PSCV / GES DM2 MINSAL',
+    },
+    {
+      id: 'tgt-ldl',
+      institutionId: 'inst-curepto',
+      indicatorCode: 'COMP_LDL',
+      indicatorName: 'Compensación Colesterol LDL según Riesgo CV',
+      targetPercent: 60,
+      periodYear: 2026,
+      normativeSource: 'Orientación Técnica PSCV / Protocolo HEARTS MINSAL',
+    },
   ];
 
   const importJobs: ImportJob[] = [

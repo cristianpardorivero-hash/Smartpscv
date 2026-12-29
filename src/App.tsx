@@ -1251,6 +1251,14 @@ export default function App() {
                   dqIssues={boot.dataQualityIssues}
                   targets={boot.institutionalTargets}
                   cutDate={cutDate}
+                  roleDef={boot.roleDef}
+                  institutions={boot.institutions}
+                  institutionId={effectiveInstitutionId}
+                  userInstitutionId={boot.activeUser.institutionId}
+                  onTargetsUpdated={() => {
+                    queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+                    showToast('Metas institucionales actualizadas y aplicadas al tablero.');
+                  }}
                   onDrilldownPatients={(filter) => {
                     setDrilldownFilter(filter);
                     setActiveModule('pacientes');
@@ -1373,13 +1381,19 @@ export default function App() {
                   patients={workspace.patients}
                   cohorts={boot.cohorts}
                   targets={boot.institutionalTargets}
+                  institutions={boot.institutions}
                   remSnapshots={boot.remSnapshots}
                   institutionId={effectiveInstitutionId}
+                  userInstitutionId={boot.activeUser.institutionId}
                   cutDate={cutDate}
                   roleDef={boot.roleDef}
                   onCohortCreated={() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] })}
                   onCohortDeleted={() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] })}
                   onRemSnapshotCreated={() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] })}
+                  onTargetsUpdated={() => {
+                    queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+                    showToast('Metas institucionales actualizadas.');
+                  }}
                   onOpenQuickPatient={(id) => setQuickPatientId(id)}
                 />
               )}
@@ -1428,6 +1442,9 @@ export default function App() {
                   rolesCatalog={boot.rolesCatalog}
                   institutions={boot.institutions}
                   sectors={boot.sectors}
+                  institutionalTargets={boot.institutionalTargets}
+                  selectedInstitutionId={effectiveInstitutionId}
+                  userInstitutionId={boot.activeUser.institutionId}
                   patients={workspace.patients}
                   privacyPolicy={boot.privacyPolicy}
                   arcopRequests={boot.arcopRequests}
@@ -1444,6 +1461,10 @@ export default function App() {
                   onDocCreated={() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] })}
                   onUserUpdated={() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] })}
                   onGovernanceUpdated={() => queryClient.invalidateQueries({ queryKey: ['bootstrap'] })}
+                  onTargetsUpdated={() => {
+                    queryClient.invalidateQueries({ queryKey: ['bootstrap'] });
+                    showToast('Metas institucionales guardadas correctamente.');
+                  }}
                   onDemoReset={async () => {
                     await pscvApi.resetDemo();
                     await queryClient.invalidateQueries({ queryKey: ['bootstrap'] });

@@ -816,4 +816,19 @@ export const pscvApi = {
     apiFetch<{ ok: boolean; status: DatabaseConnectionStatus }>('/api/admin/database/disconnect', {
       method: 'POST',
     }),
+  saveInstitutionalTargets: (body: {
+    institutionId?: string;
+    periodYear: number;
+    reason?: string;
+    targets: {
+      indicatorCode: 'COMP_HTA' | 'COMP_DM2' | 'TAM_RENAL' | 'EVAL_PIE' | 'TAM_RETINO' | 'COMP_LDL';
+      indicatorName: string;
+      targetPercent: number;
+      normativeSource: string;
+    }[];
+  }) =>
+    apiFetch<{ institutionId: string; institutionalTargets: InstitutionalTarget[] }>('/api/targets', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
 };

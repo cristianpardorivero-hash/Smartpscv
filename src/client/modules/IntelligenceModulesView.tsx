@@ -26,6 +26,7 @@ import {
   Search,
   Sliders,
   Table2,
+  Target,
   Trash2,
   TrendingUp,
   Upload,
@@ -50,14 +51,20 @@ import {
   RempSectionId,
 } from '../../shared/rempEngine';
 import {
+  canManageInstitutionalTargets,
+  resolveScopedTargets,
+} from '../../shared/targets';
+import {
   Cohort,
   CohortCriterion,
+  Institution,
   InstitutionalTarget,
   Patient,
   REMSnapshot,
   RoleDefinition,
 } from '../../shared/types';
 import { pscvApi } from '../api';
+import { TargetsConfigModal } from '../components/TargetsConfigModal';
 import { generateRempMethodologyPdf } from '../utils/rempMethodologyPdf';
 import { RempDashboardView } from './RempDashboardView';
 import {
@@ -124,26 +131,32 @@ export function IntelligenceModulesView({
   patients,
   cohorts,
   targets,
+  institutions = [],
   remSnapshots,
   institutionId,
+  userInstitutionId,
   cutDate,
   roleDef,
   onCohortCreated,
   onCohortDeleted,
   onRemSnapshotCreated,
+  onTargetsUpdated,
   onOpenQuickPatient,
 }: {
   mode: 'poblacional' | 'cohortes' | 'simulador' | 'rem';
   patients: Patient[];
   cohorts: Cohort[];
   targets: InstitutionalTarget[];
+  institutions?: Institution[];
   remSnapshots: REMSnapshot[];
   institutionId: string;
+  userInstitutionId?: string;
   cutDate: string;
   roleDef: RoleDefinition;
   onCohortCreated: (c: Cohort) => void;
   onCohortDeleted?: () => void;
   onRemSnapshotCreated: (s: REMSnapshot) => void;
+  onTargetsUpdated?: () => void;
   onOpenQuickPatient: (patientId: string) => void;
 }) {
   // COHORTS STATE
@@ -162,6 +175,17 @@ export function IntelligenceModulesView({
   const [simIndicator, setSimIndicator] = useState<'HTA' | 'DM2' | 'LDL'>('HTA');
   const [simScenario, setSimScenario] = useState<'conservador' | 'esperado' | 'intensivo'>('esperado');
   const [simTargetPct, setSimTargetPct] = useState(72);
+  const [showTargetsModal, setShowTargetsModal] = useState(false);
+
+  const canManageTargets = canManageInstitutionalTargets(roleDef);
+  const scopedTargets = useMemo(() => {
+    const parsedYear = Number(cutDate.slice(0, 4));
+    return resolveScopedTargets(
+      targets,
+      institutionId,
+      Number.isFinite(parsedYear) && parsedYear >= 2020 ? parsedYear : 2026
+    );
+  }, [targets, institutionId, cutDate]);
 
   // REM STATE
   const [remSeries, setRemSeries] = useState<
@@ -969,7 +993,7 @@ export function IntelligenceModulesView({
       activeStat.patientsNeeded === 0 ? 0 : 1,
       Math.ceil(activeStat.patientsNeeded / scenarioCapacityPerMonth)
     );
-    const matchedTarget = targets.find(
+    const matchedTarget = scopedTargets.find(
       (t) =>
         t.indicatorCode ===
         (simIndicator === 'HTA' ? 'COMP_HTA' : simIndicator === 'DM2' ? 'COMP_DM2' : 'COMP_LDL')
@@ -981,12 +1005,27 @@ export function IntelligenceModulesView({
       { indicador: 'LDL', actual: scenario.ldl.actual, meta: scenario.targetPercent },
     ];
 
+    const parsedYear = Number(cutDate.slice(0, 4));
+    const defaultPeriodYear = Number.isFinite(parsedYear) && parsedYear >= 2020 ? parsedYear : 2026;
+
     return (
       <div className="space-y-4">
         <ModuleHeader
           icon={<Sliders className="w-5 h-5" />}
           title="Simulador de Metas Institucionales"
           description="Cálculo determinístico desde motor central · Las proyecciones simuladas orientan la capacidad clínica"
+          actions={
+            canManageTargets ? (
+              <button
+                type="button"
+                onClick={() => setShowTargetsModal(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-rose-600 text-white text-xs font-medium hover:bg-slate-800 dark:hover:bg-rose-700 shadow-xs transition-colors"
+              >
+                <Target className="w-3.5 h-3.5" />
+                Programar metas oficiales
+              </button>
+            ) : undefined
+          }
         />
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1029,7 +1068,16 @@ export function IntelligenceModulesView({
               <span className="text-slate-500 font-medium">Indicador principal</span>
               <select
                 value={simIndicator}
-                onChange={(e) => setSimIndicator(e.target.value as 'HTA' | 'DM2' | 'LDL')}
+                onChange={(e) => {
+                  const nextInd = e.target.value as 'HTA' | 'DM2' | 'LDL';
+                  setSimIndicator(nextInd);
+                  const nextCode =
+                    nextInd === 'HTA' ? 'COMP_HTA' : nextInd === 'DM2' ? 'COMP_DM2' : 'COMP_LDL';
+                  const nextTarget = scopedTargets.find((t) => t.indicatorCode === nextCode);
+                  if (nextTarget) {
+                    setSimTargetPct(Math.round(nextTarget.targetPercent));
+                  }
+                }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
               >
                 <option value="HTA">Compensación HTA</option>
@@ -1088,6 +1136,25 @@ export function IntelligenceModulesView({
             </div>
           </Surface>
         </div>
+
+        <TargetsConfigModal
+          open={showTargetsModal}
+          onClose={() => setShowTargetsModal(false)}
+          targets={targets}
+          institutions={institutions}
+          selectedInstitutionId={institutionId}
+          userInstitutionId={userInstitutionId}
+          roleDef={roleDef}
+          defaultPeriodYear={defaultPeriodYear}
+          currentActuals={{
+            COMP_HTA: scenario.hta.actual,
+            COMP_DM2: scenario.dm2.actual,
+            COMP_LDL: scenario.ldl.actual,
+          }}
+          onSaved={() => {
+            onTargetsUpdated?.();
+          }}
+        />
       </div>
     );
   }

@@ -25,6 +25,7 @@ import {
   MapPin,
   ShieldAlert,
   Sparkles,
+  Target,
   TrendingUp,
   Users,
   X,
@@ -39,15 +40,22 @@ import {
   evaluateTargetStatus,
 } from '../../shared/rulesEngine';
 import {
+  canManageInstitutionalTargets,
+  resolveScopedTargets,
+} from '../../shared/targets';
+import {
   Appointment,
   ClinicalNeed,
   DataQualityIssue,
+  Institution,
   InstitutionalTarget,
   Patient,
   RenalAStage,
   RenalGStage,
   RescueProcess,
+  RoleDefinition,
 } from '../../shared/types';
+import { TargetsConfigModal } from '../components/TargetsConfigModal';
 import { ChartTooltip, KpiCard, SemanticTone, StatusIndicator, Surface } from '../components/ui';
 
 export interface PatientDrilldownFilter {
@@ -168,7 +176,10 @@ function getPolygonFill(layer: MapLayerKey, val: number, selected: boolean): str
   return selected ? '#34D399' : '#86EFAC';
 }
 
-function getCoverageBarClass(pct: number): string {
+function getCoverageBarClass(pct: number, status?: string): string {
+  if (status === 'En meta') return 'bg-gradient-to-r from-emerald-500 to-teal-500';
+  if (status === 'Brecha moderada') return 'bg-gradient-to-r from-amber-400 to-orange-500';
+  if (status === 'Brecha crítica') return 'bg-gradient-to-r from-rose-400 to-rose-600';
   if (pct >= 75) return 'bg-gradient-to-r from-cyan-500 to-rose-500';
   if (pct >= 55) return 'bg-gradient-to-r from-amber-400 to-orange-500';
   return 'bg-gradient-to-r from-rose-400 to-rose-600';
@@ -182,6 +193,11 @@ export function DashboardView({
   dqIssues,
   targets,
   cutDate,
+  roleDef,
+  institutions = [],
+  institutionId,
+  userInstitutionId,
+  onTargetsUpdated,
   onDrilldownPatients,
   onNavigateModule,
   onOpenQuickPatient,
@@ -193,6 +209,11 @@ export function DashboardView({
   dqIssues: DataQualityIssue[];
   targets: InstitutionalTarget[];
   cutDate: string;
+  roleDef?: RoleDefinition;
+  institutions?: Institution[];
+  institutionId?: string;
+  userInstitutionId?: string;
+  onTargetsUpdated?: () => void;
   onDrilldownPatients: (filter: PatientDrilldownFilter) => void;
   onNavigateModule: (mod: string) => void;
   onOpenQuickPatient: (patientId: string) => void;
@@ -203,6 +224,18 @@ export function DashboardView({
   const [selectedSector, setSelectedSector] = useState<string>('');
   const [trendHorizon, setTrendHorizon] = useState<6 | 12 | 24>(12);
   const [trendMetricMode, setTrendMetricMode] = useState<'pct' | 'count'>('pct');
+  const [showTargetsModal, setShowTargetsModal] = useState(false);
+
+  const canManageTargets = canManageInstitutionalTargets(roleDef);
+  const defaultPeriodYear = useMemo(() => {
+    const y = Number(cutDate.slice(0, 4));
+    return Number.isFinite(y) && y >= 2020 ? y : 2026;
+  }, [cutDate]);
+
+  const scopedTargets = useMemo(
+    () => resolveScopedTargets(targets, institutionId, defaultPeriodYear),
+    [targets, institutionId, defaultPeriodYear]
+  );
 
   const openNeedsByPatient = useMemo(() => {
     const map = new Map<string, ClinicalNeed[]>();
@@ -320,17 +353,30 @@ export function DashboardView({
 
   const kdigoGrid = useMemo(() => computeKdigoMatrix(scopedPatients), [scopedPatients]);
 
-  const htaEval = useMemo(() => evaluateTargetStatus(metrics.hta.pct, 'COMP_HTA', targets), [metrics.hta.pct, targets]);
-  const dm2Eval = useMemo(() => evaluateTargetStatus(metrics.dm2.pct, 'COMP_DM2', targets), [metrics.dm2.pct, targets]);
+  const htaEval = useMemo(
+    () => evaluateTargetStatus(metrics.hta.pct, 'COMP_HTA', scopedTargets),
+    [metrics.hta.pct, scopedTargets]
+  );
+  const dm2Eval = useMemo(
+    () => evaluateTargetStatus(metrics.dm2.pct, 'COMP_DM2', scopedTargets),
+    [metrics.dm2.pct, scopedTargets]
+  );
   const renalEval = useMemo(
-    () => evaluateTargetStatus(metrics.renalCoverage.pct, 'TAM_RENAL', targets),
-    [metrics.renalCoverage.pct, targets]
+    () => evaluateTargetStatus(metrics.renalCoverage.pct, 'TAM_RENAL', scopedTargets),
+    [metrics.renalCoverage.pct, scopedTargets]
   );
   const footEval = useMemo(
-    () => evaluateTargetStatus(metrics.footCoverage.pct, 'EVAL_PIE', targets),
-    [metrics.footCoverage.pct, targets]
+    () => evaluateTargetStatus(metrics.footCoverage.pct, 'EVAL_PIE', scopedTargets),
+    [metrics.footCoverage.pct, scopedTargets]
   );
-  const ldlEval = useMemo(() => evaluateTargetStatus(metrics.ldl.pct, 'COMP_LDL', targets), [metrics.ldl.pct, targets]);
+  const retinalEval = useMemo(
+    () => evaluateTargetStatus(metrics.retinalCoverage.pct, 'TAM_RETINO', scopedTargets),
+    [metrics.retinalCoverage.pct, scopedTargets]
+  );
+  const ldlEval = useMemo(
+    () => evaluateTargetStatus(metrics.ldl.pct, 'COMP_LDL', scopedTargets),
+    [metrics.ldl.pct, scopedTargets]
+  );
 
   useEffect(() => {
     if (metrics.sectorComparison.length === 0) {
@@ -414,11 +460,11 @@ export function DashboardView({
   }, [metrics.sectorComparison]);
 
   const coverageBars = [
-    { label: 'Compensación HTA', pct: metrics.hta.pct },
-    { label: 'Tamizaje Renal (VFGe+RAC)', pct: metrics.renalCoverage.pct },
-    { label: 'Compensación DM2 (HbA1c)', pct: metrics.dm2.pct },
-    { label: 'Evaluación Pie Diabético', pct: metrics.footCoverage.pct },
-    { label: 'Tamizaje Retinopatía', pct: metrics.retinalCoverage.pct },
+    { label: 'Compensación HTA', pct: metrics.hta.pct, evalResult: htaEval },
+    { label: 'Tamizaje Renal (VFGe+RAC)', pct: metrics.renalCoverage.pct, evalResult: renalEval },
+    { label: 'Compensación DM2 (HbA1c)', pct: metrics.dm2.pct, evalResult: dm2Eval },
+    { label: 'Evaluación Pie Diabético', pct: metrics.footCoverage.pct, evalResult: footEval },
+    { label: 'Tamizaje Retinopatía', pct: metrics.retinalCoverage.pct, evalResult: retinalEval },
   ];
 
   const tabs: { id: DashboardTab; label: string }[] = [
@@ -432,7 +478,7 @@ export function DashboardView({
 
   return (
     <div className="space-y-4">
-      {/* Segmented Dashboard Tabs + Copilot Quick Trigger */}
+      {/* Segmented Dashboard Tabs + Targets & Copilot Quick Triggers */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           className="flex items-center gap-1 p-1 bg-white/80 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-x-auto shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
@@ -456,14 +502,26 @@ export function DashboardView({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => onNavigateModule('copilot')}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-indigo-700 dark:text-indigo-300 hover:border-indigo-300 dark:hover:border-indigo-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors whitespace-nowrap shrink-0"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-          Consultar a PSCV Copilot
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {canManageTargets && (
+            <button
+              type="button"
+              onClick={() => setShowTargetsModal(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-slate-800 dark:text-slate-100 hover:border-rose-300 dark:hover:border-rose-700 hover:text-rose-700 dark:hover:text-rose-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Target className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+              Programar metas
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onNavigateModule('copilot')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-indigo-700 dark:text-indigo-300 hover:border-indigo-300 dark:hover:border-indigo-700 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors whitespace-nowrap shrink-0"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+            Consultar a PSCV Copilot
+          </button>
+        </div>
       </div>
 
       {/* Quick Filter Selector: CV Risk Compensation State */}
@@ -1206,37 +1264,84 @@ export function DashboardView({
                         Brecha de Cobertura Preventiva
                       </h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Avance vigente sobre población objetivo
+                        Avance vigente frente a meta programada
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('preventiva')}
-                      className="text-xs font-medium text-rose-700 dark:text-rose-400 hover:underline whitespace-nowrap"
-                    >
-                      Detalle
-                    </button>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      {canManageTargets && (
+                        <button
+                          type="button"
+                          onClick={() => setShowTargetsModal(true)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-400 whitespace-nowrap"
+                        >
+                          <Target className="w-3.5 h-3.5" />
+                          Programar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('preventiva')}
+                        className="text-xs font-medium text-rose-700 dark:text-rose-400 hover:underline whitespace-nowrap"
+                      >
+                        Detalle
+                      </button>
+                    </div>
                   </div>
 
                   <div className="space-y-3">
-                    {coverageBars.map((item) => (
-                      <div key={item.label}>
-                        <div className="flex items-center justify-between text-xs mb-1">
-                          <span className="text-slate-700 dark:text-slate-300 truncate pr-2">
-                            {item.label}
-                          </span>
-                          <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums shrink-0">
-                            {item.pct}%
-                          </span>
+                    {coverageBars.map((item) => {
+                      const targetPct = item.evalResult.targetPercent;
+                      const gap = item.evalResult.gapPercent;
+                      const gapColor =
+                        gap === null
+                          ? 'text-slate-400'
+                          : gap >= 0
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : gap < -12
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-amber-600 dark:text-amber-400';
+
+                      return (
+                        <div key={item.label}>
+                          <div className="flex items-center justify-between gap-2 text-xs mb-1">
+                            <span className="text-slate-700 dark:text-slate-300 truncate">
+                              {item.label}
+                            </span>
+                            <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                                {item.pct}%
+                              </span>
+                              {targetPct !== null && (
+                                <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                                  / Meta {targetPct}%
+                                </span>
+                              )}
+                              {gap !== null && (
+                                <span className={`text-[10px] font-semibold ${gapColor}`}>
+                                  ({gap >= 0 ? `+${gap}` : gap})
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="relative h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-visible">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${getCoverageBarClass(
+                                item.pct,
+                                item.evalResult.status
+                              )}`}
+                              style={{ width: `${Math.max(3, Math.min(100, item.pct))}%` }}
+                            />
+                            {targetPct !== null && (
+                              <span
+                                title={`Meta programada: ${targetPct}%`}
+                                className="absolute top-1/2 -translate-y-1/2 w-0.5 h-3.5 rounded-full bg-slate-700/80 dark:bg-slate-200/85 pointer-events-none"
+                                style={{ left: `${Math.max(1, Math.min(99, targetPct))}%` }}
+                              />
+                            )}
+                          </div>
                         </div>
-                        <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${getCoverageBarClass(item.pct)}`}
-                            style={{ width: `${Math.max(3, Math.min(100, item.pct))}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </Surface>
               </div>
@@ -1861,8 +1966,9 @@ export function DashboardView({
               title="Tamizaje Retinopatía Diabética"
               value={`${metrics.retinalCoverage.pct}%`}
               subValue={`${metrics.retinalCoverage.num} / ${metrics.retinalCoverage.den}`}
+              rightMeta={retinalEval.targetPercent ? `Meta ${retinalEval.targetPercent}%` : undefined}
               progressPct={metrics.retinalCoverage.pct}
-              tone={metrics.retinalCoverage.pct >= 70 ? 'success' : 'warning'}
+              tone={toneForTargetEval(retinalEval.status)}
               statusLabel="Retinografía / Oftalmología"
               onClick={() => handleDrilldown({ label: 'Pacientes con DM2', diagnosis: 'DM2' })}
             />
@@ -2162,6 +2268,28 @@ export function DashboardView({
           </Surface>
         </div>
       )}
+
+      <TargetsConfigModal
+        open={showTargetsModal}
+        onClose={() => setShowTargetsModal(false)}
+        targets={targets}
+        institutions={institutions}
+        selectedInstitutionId={institutionId}
+        userInstitutionId={userInstitutionId}
+        roleDef={roleDef}
+        defaultPeriodYear={defaultPeriodYear}
+        currentActuals={{
+          COMP_HTA: metrics.hta.pct,
+          COMP_DM2: metrics.dm2.pct,
+          TAM_RENAL: metrics.renalCoverage.pct,
+          EVAL_PIE: metrics.footCoverage.pct,
+          TAM_RETINO: metrics.retinalCoverage.pct,
+          COMP_LDL: metrics.ldl.pct,
+        }}
+        onSaved={() => {
+          onTargetsUpdated?.();
+        }}
+      />
     </div>
   );
 }
