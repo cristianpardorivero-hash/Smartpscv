@@ -4518,22 +4518,6 @@ app.post(
       res.status(403).json({ error: copilotScope.error });
       return;
     }
-    if (deploymentConfig.offlineIntranetMode) {
-      repo.appendAudit({
-        user: authed.activeUser,
-        actionType: 'BLOQUEO_MODO_INTRANET_OFFLINE',
-        entityType: 'Copilot',
-        entityId: 'offline-airgapped',
-        reason: 'Consulta bloqueada: el servidor opera en Modo Intranet Sin Conexión (sin egreso a IA externa)',
-        ...authed.reqMeta,
-      });
-      res.status(403).json({
-        error:
-          'PSCV Copilot está bloqueado porque el servidor opera en Modo Intranet Sin Conexión (cero tráfico hacia Internet/IA externa).',
-      });
-      return;
-    }
-
     const policy = state.privacyPolicy;
 
     // P1: DLP check on free-text user question before storing in audit (always enforced)
@@ -4572,7 +4556,7 @@ app.post(
         institutionId: copilotScope.institutionId,
         sectorId: copilotScope.sectorId,
         cutDate: parsed.data.cutDate || getCurrentChileIsoDate(),
-        allowExternalAi: policy.allowExternalAi,
+        allowExternalAi: deploymentConfig.offlineIntranetMode ? false : policy.allowExternalAi,
         preferLocalDeterministic: true,
       });
       const detectedTypes = Array.from(new Set(dlpScan.findings.map((f) => f.label)));

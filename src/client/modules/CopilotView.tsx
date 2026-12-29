@@ -1,17 +1,21 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertOctagon,
   CheckCircle2,
   ClipboardCheck,
   Clock,
   Copy,
+  Eye,
+  FileSpreadsheet,
   RefreshCw,
   Send,
   ShieldAlert,
   Stethoscope,
 } from 'lucide-react';
 import { pscvApi } from '../api';
-import { CopilotStructuredResponse, PrivacyGovernanceConfig, RoleDefinition } from '../../shared/types';
+import { evaluatePatientsRedFlags } from '../../shared/pscvDeterministicCopilot';
+import { CopilotStructuredResponse, Patient, PrivacyGovernanceConfig, RoleDefinition } from '../../shared/types';
 import { ModuleHeader, SkeletonRows, Surface } from '../components/ui';
 
 interface QuickTopic {
@@ -24,7 +28,12 @@ const QUICK_TOPICS: QuickTopic[] = [
   {
     id: 'prioridad',
     label: 'Resumen prioritario',
-    query: '¿Qué alertas críticas, banderas rojas y grupos requieren seguimiento prioritario actualmente?',
+    query: '¿Qué grupos, brechas de compensación y prioridades requieren seguimiento integral actualmente?',
+  },
+  {
+    id: 'banderas_rojas',
+    label: 'Banderas rojas',
+    query: '¿Qué pacientes presentan banderas rojas urgentes (R01–R03) y alertas críticas activas?',
   },
   {
     id: 'seguridad',
@@ -90,16 +99,20 @@ export function CopilotView({
   institutionId,
   sectorId,
   cutDate,
+  patients = [],
   roleDef,
   privacyPolicy,
   offlineIntranetMode = false,
+  onOpenQuickPatient,
 }: {
   institutionId: string;
   sectorId: string;
   cutDate: string;
+  patients?: Patient[];
   roleDef?: RoleDefinition;
   privacyPolicy?: PrivacyGovernanceConfig;
   offlineIntranetMode?: boolean;
+  onOpenQuickPatient?: (patientId: string) => void;
 }) {
   const [question, setQuestion] = useState('');
   const [activeTopicId, setActiveTopicId] = useState<string>('prioridad');
@@ -107,6 +120,9 @@ export function CopilotView({
   const [error, setError] = useState<string | null>(null);
   const [dlpBanner, setDlpBanner] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [redFlagRuleFilter, setRedFlagRuleFilter] = useState<string>('ALL');
+  const [exportingRedFlags, setExportingRedFlags] = useState(false);
+  const [redFlagExportNotice, setRedFlagExportNotice] = useState<string | null>(null);
   const [history, setHistory] = useState<
     { id: string; topicLabel: string; question: string; timestamp: string; response: CopilotStructuredResponse }[]
   >([]);
@@ -114,7 +130,38 @@ export function CopilotView({
 
   const reqSeqRef = useRef(0);
   const canUseCopilot = roleDef ? roleDef.canViewClinicalDetail : true;
+  const canShowNominalList = canUseCopilot && roleDef?.code !== 'SOME' && patients.length > 0;
+  const canExportNominal = roleDef ? roleDef.canExportNominal : true;
   const dlpMode = privacyPolicy?.dlpMode ?? 'BLOQUEAR';
+
+  const redFlagSummaries = useMemo(
+    () => (canShowNominalList ? evaluatePatientsRedFlags(patients, cutDate) : []),
+    [canShowNominalList, patients, cutDate]
+  );
+  const urgentRedFlagCount = useMemo(
+    () => redFlagSummaries.filter((r) => r.requiereEvaluacionUrgente).length,
+    [redFlagSummaries]
+  );
+  const redFlagRuleOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of redFlagSummaries) {
+      for (const a of entry.criticalAlerts) {
+        const code = a.id.slice(0, 3);
+        counts.set(code, (counts.get(code) ?? 0) + 1);
+      }
+    }
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [redFlagSummaries]);
+
+  const filteredRedFlagSummaries = useMemo(() => {
+    if (redFlagRuleFilter === 'ALL') return redFlagSummaries;
+    if (redFlagRuleFilter === 'URGENT') {
+      return redFlagSummaries.filter((r) => r.requiereEvaluacionUrgente);
+    }
+    return redFlagSummaries.filter((r) =>
+      r.criticalAlerts.some((a) => a.id.startsWith(redFlagRuleFilter))
+    );
+  }, [redFlagSummaries, redFlagRuleFilter]);
 
   const runQuery = useCallback(
     async (qText: string, topicId: string, topicLabel: string, clearInput = false) => {
@@ -179,6 +226,12 @@ export function CopilotView({
   const activeItem =
     history.find((h) => h.id === selectedHistoryId) ?? history[0] ?? null;
 
+  const showRedFlagsPanel =
+    canShowNominalList &&
+    (activeTopicId === 'banderas_rojas' ||
+      (activeItem !== null &&
+        /bandera.*roja|alerta.*critica|\br01\b|\br02\b|\br03\b/i.test(activeItem.question)));
+
   const handleCopyReport = async () => {
     if (!activeItem) return;
     try {
@@ -239,6 +292,7 @@ export function CopilotView({
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Temas de análisis rápido">
           {QUICK_TOPICS.map((topic) => {
             const isActive = activeTopicId === topic.id;
+            const isRedFlagTab = topic.id === 'banderas_rojas';
             return (
               <button
                 key={topic.id}
@@ -247,13 +301,31 @@ export function CopilotView({
                 aria-selected={isActive}
                 disabled={loading || !canUseCopilot}
                 onClick={() => runQuery(topic.query, topic.id, topic.label, false)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
                   isActive
-                    ? 'bg-slate-900 text-white dark:bg-indigo-600'
+                    ? isRedFlagTab
+                      ? 'bg-rose-700 text-white dark:bg-rose-600'
+                      : 'bg-slate-900 text-white dark:bg-indigo-600'
+                    : isRedFlagTab
+                    ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/70 hover:bg-rose-100/80 dark:hover:bg-rose-950/70'
                     : 'bg-slate-100/90 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700/80'
                 }`}
               >
-                {topic.label}
+                {isRedFlagTab && (
+                  <AlertOctagon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span>{topic.label}</span>
+                {isRedFlagTab && canShowNominalList && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold tabular-nums leading-none ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-rose-200/80 dark:bg-rose-900/80 text-rose-900 dark:text-rose-100'
+                    }`}
+                  >
+                    {redFlagSummaries.length}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -453,6 +525,190 @@ export function CopilotView({
             </Surface>
           )}
         </div>
+      )}
+
+      {showRedFlagsPanel && (
+        <Surface className="overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <AlertOctagon className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                <h3 className="font-display font-bold text-sm text-slate-900 dark:text-slate-100">
+                  Nómina de Banderas Rojas y Alertas Críticas (Evaluación local)
+                </h3>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Urgentes R01–R03: <strong className="text-rose-700 dark:text-rose-300 tabular-nums">{urgentRedFlagCount}</strong> · Total con severidad crítica:{' '}
+                <strong className="text-slate-800 dark:text-slate-200 tabular-nums">{redFlagSummaries.length}</strong> · Cálculo en navegador sin transferencia externa
+              </p>
+            </div>
+            {canExportNominal && filteredRedFlagSummaries.length > 0 && (
+              <button
+                type="button"
+                disabled={exportingRedFlags}
+                onClick={async () => {
+                  setExportingRedFlags(true);
+                  setRedFlagExportNotice(null);
+                  try {
+                    const res = await pscvApi.downloadServerPatientsXlsx({
+                      institutionId,
+                      cutDate,
+                      filename: `nomina_banderas_rojas_${cutDate}.xlsx`,
+                      patientIds: filteredRedFlagSummaries.map((item) => item.patient.id),
+                    });
+                    setRedFlagExportNotice(
+                      `Nómina descargada (${filteredRedFlagSummaries.length} pacientes · op. ${res.operationId?.slice(0, 10) || 'OK'}).`
+                    );
+                  } catch (err: unknown) {
+                    setRedFlagExportNotice(
+                      err instanceof Error ? err.message : 'No fue posible descargar la nómina Excel.'
+                    );
+                  } finally {
+                    setExportingRedFlags(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>{exportingRedFlags ? 'Generando...' : `Exportar XLSX (${filteredRedFlagSummaries.length})`}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setRedFlagRuleFilter('ALL')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                redFlagRuleFilter === 'ALL'
+                  ? 'bg-slate-900 text-white dark:bg-rose-600'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+              }`}
+            >
+              Todas las críticas ({redFlagSummaries.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setRedFlagRuleFilter('URGENT')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                redFlagRuleFilter === 'URGENT'
+                  ? 'bg-rose-700 text-white'
+                  : 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/60'
+              }`}
+            >
+              Banderas rojas R01–R03 ({urgentRedFlagCount})
+            </button>
+            {redFlagRuleOptions.map(([code, count]) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => setRedFlagRuleFilter(code)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-medium transition-colors cursor-pointer ${
+                  redFlagRuleFilter === code
+                    ? 'bg-slate-900 text-white dark:bg-indigo-600'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800'
+                }`}
+              >
+                {code} ({count})
+              </button>
+            ))}
+          </div>
+
+          {redFlagExportNotice && (
+            <div className="px-5 py-2.5 text-xs bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200 border-b border-emerald-100 dark:border-emerald-900">
+              {redFlagExportNotice}
+            </div>
+          )}
+
+          {filteredRedFlagSummaries.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              No se detectan pacientes activos con banderas rojas o alertas críticas para este filtro al corte {cutDate}.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 bg-slate-50/50 dark:bg-slate-950/30">
+                    <th className="py-2.5 px-4">Paciente</th>
+                    <th className="py-2.5 px-3">Edad / Sector</th>
+                    <th className="py-2.5 px-3">Banderas rojas / Alertas críticas</th>
+                    <th className="py-2.5 px-3">GES</th>
+                    {onOpenQuickPatient && <th className="py-2.5 px-4 text-right">Ficha</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {filteredRedFlagSummaries.slice(0, 80).map((item) => (
+                    <tr
+                      key={item.patient.id}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-3 px-4 align-top">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {item.patient.fullName}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                          {item.patient.rutMasked}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 align-top whitespace-nowrap text-slate-700 dark:text-slate-300 tabular-nums">
+                        <div>{item.patient.age} años</div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {item.patient.sectorName}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 align-top space-y-1.5 min-w-[260px]">
+                        {item.criticalAlerts.map((a) => {
+                          const isBanderaRoja = a.categoria.includes('Bandera Roja');
+                          return (
+                            <div key={a.id} className="flex items-start gap-2">
+                              <span
+                                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold shrink-0 ${
+                                  isBanderaRoja
+                                    ? 'bg-rose-700 text-white'
+                                    : 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-800'
+                                }`}
+                              >
+                                {a.id.slice(0, 3)}
+                              </span>
+                              <span className="text-slate-700 dark:text-slate-300 leading-snug">
+                                <strong className="text-slate-900 dark:text-slate-100">{a.mensaje_clinico}</strong>{' '}
+                                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  ({a.accion_sugerida})
+                                </span>
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </td>
+                      <td className="py-3 px-3 align-top whitespace-nowrap text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
+                        {item.garantiasGesSugeridas.length > 0
+                          ? item.garantiasGesSugeridas.join(', ')
+                          : '—'}
+                      </td>
+                      {onOpenQuickPatient && (
+                        <td className="py-3 px-4 align-top text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => onOpenQuickPatient(item.patient.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Ver ficha</span>
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {filteredRedFlagSummaries.length > 80 && (
+                <div className="px-5 py-2.5 text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800">
+                  Mostrando los primeros 80 casos prioritarios de {filteredRedFlagSummaries.length}. Use Exportar XLSX para descargar la nómina completa.
+                </div>
+              )}
+            </div>
+          )}
+        </Surface>
       )}
     </div>
   );

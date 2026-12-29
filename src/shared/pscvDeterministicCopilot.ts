@@ -1138,3 +1138,63 @@ export function evaluateCohortWithDeterministicEngine(
     gesCounts,
   };
 }
+
+export interface PatientRedFlagSummary {
+  patient: Patient;
+  requiereEvaluacionUrgente: boolean;
+  redFlagAlerts: AlertaEvaluada[];
+  criticalAlerts: AlertaEvaluada[];
+  highAlertsCount: number;
+  garantiasGesSugeridas: string[];
+}
+
+/**
+ * Identifica localmente (sin red ni PII externa) los pacientes activos con Banderas Rojas urgentes (R01–R03)
+ * o alertas de severidad CRITICA según el Motor Determinístico v3.0.0.
+ */
+export function evaluatePatientsRedFlags(
+  patients: Patient[],
+  cutDate: string
+): PatientRedFlagSummary[] {
+  const refDate = parsearFecha(cutDate) ?? new Date();
+  const active = patients.filter((p) => p.programStatus === 'Activo');
+  const results: PatientRedFlagSummary[] = [];
+
+  for (const patient of active) {
+    const row = mapPatientToDeterministicRow(patient, cutDate);
+    const evalRes = evaluarPacientePSCV(row, PSCV_HEARTS_GES_MOTOR_V3, {
+      yaNormalizado: false,
+      fechaReferencia: refDate,
+    });
+    const redFlagAlerts = evalRes.alertas.filter(
+      (a) => a.severidad === 'CRITICA' && a.categoria.includes('Bandera Roja')
+    );
+    const criticalAlerts = evalRes.alertas.filter((a) => a.severidad === 'CRITICA');
+    if (criticalAlerts.length === 0) continue;
+
+    results.push({
+      patient,
+      requiereEvaluacionUrgente: evalRes.requiereEvaluacionUrgente,
+      redFlagAlerts,
+      criticalAlerts,
+      highAlertsCount: evalRes.conteoPorSeveridad.ALTA,
+      garantiasGesSugeridas: evalRes.garantiasGesSugeridas,
+    });
+  }
+
+  results.sort((a, b) => {
+    if (a.requiereEvaluacionUrgente !== b.requiereEvaluacionUrgente) {
+      return a.requiereEvaluacionUrgente ? -1 : 1;
+    }
+    if (a.redFlagAlerts.length !== b.redFlagAlerts.length) {
+      return b.redFlagAlerts.length - a.redFlagAlerts.length;
+    }
+    if (a.criticalAlerts.length !== b.criticalAlerts.length) {
+      return b.criticalAlerts.length - a.criticalAlerts.length;
+    }
+    return a.patient.fullName.localeCompare(b.patient.fullName, 'es');
+  });
+
+  return results;
+}
+

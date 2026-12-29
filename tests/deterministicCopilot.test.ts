@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDeterministicPatientCopilotResponse,
   evaluateCohortWithDeterministicEngine,
+  evaluatePatientsRedFlags,
   evaluarPacientePSCV,
   mapPatientToDeterministicRow,
   normalizarFilaPaciente,
   PSCV_HEARTS_GES_MOTOR_V3,
 } from '../src/shared/pscvDeterministicCopilot';
-import { buildDeterministicCohortCopilotResponse } from '../src/server/copilot';
+import { buildDeterministicCohortCopilotResponse, queryPscvCopilot } from '../src/server/copilot';
 import { buildCureptoSeedState } from '../src/server/seedCurepto';
 import { Patient } from '../src/shared/types';
 
@@ -339,5 +340,60 @@ describe('Motor Determinístico Local PSCV / HEARTS 2.0 / CRM / GES 2026 (v3.0.0
     expect(copilotResp.resumen.length).toBeGreaterThan(20);
     expect(copilotResp.datosUtilizados.length).toBeGreaterThan(0);
     expect(copilotResp.accionesSugeridas.length).toBeGreaterThan(0);
+  });
+
+  it('responde consultas de Banderas rojas, identifica pacientes críticos con R01–R03 y opera en Modo Intranet Sin Conexión', async () => {
+    const seed = buildCureptoSeedState();
+    const base = makeBasePatient({
+      id: 'pat-rf-1',
+      fullName: 'Paciente Bandera Roja HTA',
+      vitals: [
+        {
+          id: 'v-rf-1',
+          measuredAt: '2026-12-01',
+          pas: 188,
+          pad: 112,
+          method: 'Estándar consulta',
+          weightKg: 80,
+          heightCm: 170,
+          bmi: 27.7,
+          waistCm: 95,
+          source: 'Consulta',
+        },
+      ],
+    });
+    seed.patients = [base, ...seed.patients];
+
+    const redFlagsSummary = evaluatePatientsRedFlags(seed.patients, '2026-12-31');
+    const hit = redFlagsSummary.find((item) => item.patient.id === 'pat-rf-1');
+    expect(hit).toBeDefined();
+    expect(hit?.requiereEvaluacionUrgente).toBe(true);
+    expect(hit?.redFlagAlerts.some((a) => a.id === 'R02_EMERGENCIA_VS_HTA_SEVERA_ASINTOMATICA')).toBe(true);
+
+    const prevOffline = process.env.OFFLINE_INTRANET_MODE;
+    process.env.OFFLINE_INTRANET_MODE = 'true';
+    try {
+      const resp = await queryPscvCopilot({
+        question: '¿Qué pacientes presentan banderas rojas urgentes (R01–R03) y alertas críticas activas?',
+        state: seed,
+        institutionId: 'ALL',
+        sectorId: 'ALL',
+        cutDate: '2026-12-31',
+        allowExternalAi: false,
+        preferLocalDeterministic: true,
+      });
+
+      expect(resp.modoMotor).toBe('deterministico_local');
+      expect(resp.resumen).toContain('Banderas rojas y alertas críticas');
+      expect(resp.datosUtilizados.some((d) => d.includes('R01'))).toBe(true);
+      expect(resp.datosUtilizados.some((d) => d.includes('R02'))).toBe(true);
+      expect(resp.datosUtilizados.some((d) => d.includes('R03'))).toBe(true);
+    } finally {
+      if (prevOffline === undefined) {
+        delete process.env.OFFLINE_INTRANET_MODE;
+      } else {
+        process.env.OFFLINE_INTRANET_MODE = prevOffline;
+      }
+    }
   });
 });

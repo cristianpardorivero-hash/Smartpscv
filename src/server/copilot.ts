@@ -86,6 +86,12 @@ export function buildDeterministicCohortCopilotResponse(params: {
       ? 'Todos los sectores'
       : params.state.sectors.find((s) => s.id === params.sectorId)?.name ?? params.sectorId;
 
+  const isPriorityOverview = /resumen prioritario|seguimiento integral/.test(qNorm);
+  const isRedFlags =
+    !isPriorityOverview &&
+    /bandera.*roja|banderas|alerta.*critica|urgencia|emergencia|hiperkal|potasio.*6|180\/110|ulcera.*activa|\br01\b|\br02\b|\br03\b/.test(
+      qNorm
+    );
   const isRenal = /renal|erc|vfge|vfg|rac|creatin|dialisis|nefro|trasplant/.test(qNorm);
   const isSafety = /glibenclam|vildaglipt|seguridad|doble bloqueo|hiperkal|potasio|inercia|farmac|medicam|sraa|isglt2/.test(qNorm);
   const isSector = /sector|territor|brecha.*sector|compara/.test(qNorm);
@@ -105,7 +111,66 @@ export function buildDeterministicCohortCopilotResponse(params: {
   ];
   const accionesSugeridas: string[] = [];
 
-  if (isRenal) {
+  if (isRedFlags) {
+    const redFlagIds = [
+      'R01_HIPERKALEMIA_URGENCIA',
+      'R02_EMERGENCIA_VS_HTA_SEVERA_ASINTOMATICA',
+      'R03_ULCERA_ACTIVA_PIE',
+    ];
+    const redFlagMeta: Record<string, { label: string; action: string; guide: string }> = {
+      R01_HIPERKALEMIA_URGENCIA: {
+        label: 'Hiperkalemia severa (Potasio ≥6,0 mEq/L)',
+        action: 'Derivación INMEDIATA a Unidad de Emergencia Hospitalaria (UEH); suspender ARA-II/IECA/Espironolactona.',
+        guide: 'Oficio 23429 CRM / Vía DM2 2026',
+      },
+      R02_EMERGENCIA_VS_HTA_SEVERA_ASINTOMATICA: {
+        label: 'HTA severa en rango ≥180/110 mmHg',
+        action: 'Descartar daño agudo de órgano blanco: si es sintomática → UEH; si es asintomática → protocolo HEARTS 2.0 en APS.',
+        guide: 'HEARTS 2.0 / Oficio 23429 CRM',
+      },
+      R03_ULCERA_ACTIVA_PIE: {
+        label: 'Úlcera activa de pie diabético (Riesgo Máximo)',
+        action: 'Activar curación avanzada; si infección grave, isquemia aguda o Charcot agudo → Urgencia / Cirugía Vascular.',
+        guide: 'Vía DM2 2026 / GES 7',
+      },
+    };
+    const criticalRules = cohortEval.ruleCounts.filter((r) => r.severidad === 'CRITICA');
+    const otherCriticalRules = criticalRules.filter((r) => !redFlagIds.includes(r.id));
+
+    resumen =
+      `Banderas rojas y alertas críticas v${cohortEval.versionMotor} (${establecimiento} · ${sectorLabel}, corte ${cutDate}): ` +
+      `se detectaron ${cohortEval.urgentRedFlagPatients} usuario(s) activo(s) con Bandera Roja urgente (R01–R03) y un total de ${cohortEval.severityTotals.CRITICA} activaciones de severidad CRÍTICA sobre ${cohortEval.evaluatedPatients} usuarios evaluados.` +
+      (otherCriticalRules.length > 0
+        ? ` Además hay ${otherCriticalRules.length} regla(s) crítica(s) adicional(es) de seguridad farmacológica o ERC avanzada (${otherCriticalRules
+            .map((r) => `${ruleCodePrefix(r.id)}: ${r.count}`)
+            .join(', ')}).`
+        : '');
+
+    for (const rfId of redFlagIds) {
+      const hit = cohortEval.ruleCounts.find((r) => r.id === rfId);
+      const count = hit?.count ?? 0;
+      const meta = redFlagMeta[rfId];
+      datosUtilizados.push(
+        `[${ruleCodePrefix(rfId)} · Bandera Roja] ${meta.label}: ${count} usuario(s) (${meta.guide}).`
+      );
+      if (count > 0) {
+        accionesSugeridas.push(`[${ruleCodePrefix(rfId)} · ${count} caso(s)] ${hit?.accion_sugerida ?? meta.action}`);
+      }
+    }
+
+    for (const r of otherCriticalRules) {
+      datosUtilizados.push(
+        `[${r.id} · ${r.severidad}] ${r.categoria}: ${r.count} usuario(s) — ${r.referencia_guia}.`
+      );
+      accionesSugeridas.push(`[${r.id} · ${r.count} caso(s)] ${r.accion_sugerida}`);
+    }
+
+    if (accionesSugeridas.length === 0) {
+      accionesSugeridas.push(
+        'Sin banderas rojas críticas activas al corte. Mantener pesquisa de potasio sérico (R01), control de PA ≥180/110 mmHg (R02) y examen de pie diabético (R03).'
+      );
+    }
+  } else if (isRenal) {
     const renalRules = cohortEval.ruleCounts.filter((r) =>
       ['R08', 'R09', 'R10', 'R11', 'R12', 'R13'].includes(ruleCodePrefix(r.id))
     );

@@ -1389,9 +1389,11 @@ export default function App() {
                   institutionId={effectiveInstitutionId}
                   sectorId={effectiveSectorId}
                   cutDate={cutDate}
+                  patients={workspace.patients}
                   roleDef={boot.roleDef}
                   privacyPolicy={boot.privacyPolicy}
                   offlineIntranetMode={boot.securityPosture?.offlineIntranetMode}
+                  onOpenQuickPatient={(id) => setQuickPatientId(id)}
                 />
               )}
 
