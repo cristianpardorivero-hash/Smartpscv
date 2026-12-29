@@ -1,7 +1,8 @@
-import React from 'react';
-import { CalendarPlus, ExternalLink, Lock, ShieldAlert, User } from 'lucide-react';
+import React, { useState } from 'react';
+import { CalendarPlus, ExternalLink, Lock, ShieldAlert, User, UserX } from 'lucide-react';
 import { computeExamValidity, getLatestLab } from '../../shared/rulesEngine';
 import { ClinicalNeed, Patient, RoleDefinition } from '../../shared/types';
+import { ProgramStatusModal } from './ProgramStatusModal';
 import { SideDrawer, StatusIndicator } from './ui';
 
 export function PatientQuickDrawer({
@@ -12,6 +13,7 @@ export function PatientQuickDrawer({
   onClose,
   onOpenFullRecord,
   onRequestAppointment,
+  onPatientStatusUpdated,
 }: {
   patient: Patient | null;
   needs: ClinicalNeed[];
@@ -20,11 +22,19 @@ export function PatientQuickDrawer({
   onClose: () => void;
   onOpenFullRecord: (patientId: string) => void;
   onRequestAppointment: (patient: Patient) => void;
+  onPatientStatusUpdated?: (result: {
+    patient: Patient;
+    cancelledAppointments: number;
+    closedRescues: number;
+  }) => void;
 }) {
+  const [showStatusModal, setShowStatusModal] = useState(false);
+
   if (!patient) return null;
 
   const canViewClinical = roleDef?.canViewClinicalDetail ?? true;
   const canManageAppointments = roleDef?.canManageAppointments ?? true;
+  const canManageProgramStatus = (roleDef?.canEditClinical ?? true) || canManageAppointments;
   const latestVital = [...patient.vitals].sort((a, b) => b.measuredAt.localeCompare(a.measuredAt))[0];
   const hba1c = getLatestLab(patient, 'HbA1c');
   const ldl = getLatestLab(patient, 'LDL');
@@ -57,10 +67,27 @@ export function PatientQuickDrawer({
             </div>
           </div>
           <StatusIndicator
-            tone={patient.programStatus === 'Activo' ? 'success' : 'neutral'}
-            label={patient.programStatus}
+            tone={
+              patient.programStatus === 'Activo'
+                ? 'success'
+                : patient.programStatus === 'Fallecido'
+                ? 'danger'
+                : 'neutral'
+            }
+            label={
+              patient.programStatus === 'Fallecido' && patient.deceasedAt
+                ? `Fallecido (${patient.deceasedAt})`
+                : patient.programStatus
+            }
           />
         </div>
+
+        {patient.programStatus !== 'Activo' && (
+          <div className="p-3 rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 text-xs text-rose-900 dark:text-rose-200">
+            <strong>Paciente inactivo ({patient.programStatus}):</strong> Excluido de metas activas, REM-P4, alertas y rescates.
+            {patient.programStatusReason ? ` Motivo: ${patient.programStatusReason}.` : ''}
+          </div>
+        )}
 
         {!canViewClinical ? (
           <div className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
@@ -184,7 +211,7 @@ export function PatientQuickDrawer({
           )}
         </div>
 
-        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2">
+        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => onOpenFullRecord(patient.id)}
@@ -193,7 +220,21 @@ export function PatientQuickDrawer({
             <ExternalLink className="w-3.5 h-3.5" />
             {canViewClinical ? 'Abrir Ficha Completa' : 'Abrir Vista Administrativa'}
           </button>
-          {canManageAppointments && (
+          {canManageProgramStatus && (
+            <button
+              type="button"
+              onClick={() => setShowStatusModal(true)}
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border transition-colors ${
+                patient.programStatus === 'Activo'
+                  ? 'border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100/80 dark:hover:bg-rose-950/50'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              <UserX className="w-3.5 h-3.5" />
+              {patient.programStatus === 'Activo' ? 'Egreso / Fallecido' : 'Cambiar Estado'}
+            </button>
+          )}
+          {canManageAppointments && patient.programStatus === 'Activo' && (
             <button
               type="button"
               onClick={() => onRequestAppointment(patient)}
@@ -205,6 +246,14 @@ export function PatientQuickDrawer({
           )}
         </div>
       </div>
+
+      <ProgramStatusModal
+        open={showStatusModal}
+        patient={patient}
+        defaultDate={cutDate}
+        onClose={() => setShowStatusModal(false)}
+        onUpdated={(res) => onPatientStatusUpdated?.(res)}
+      />
     </SideDrawer>
   );
 }

@@ -1466,6 +1466,13 @@ export default function App() {
         onClose={() => setQuickPatientId(null)}
         onOpenFullRecord={handleOpenFullRecord}
         onRequestAppointment={(p) => handleRequestAppointment(p)}
+        onPatientStatusUpdated={(res) => {
+          queryClient.invalidateQueries({ queryKey: ['workspace'] });
+          queryClient.invalidateQueries({ queryKey: ['patient', res.patient.id] });
+          showToast(
+            `${res.patient.fullName} actualizado a estado ${res.patient.programStatus}.`
+          );
+        }}
       />
 
       {/* Contextual Help Drawer */}

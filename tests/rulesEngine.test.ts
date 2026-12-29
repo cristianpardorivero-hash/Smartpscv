@@ -33,6 +33,8 @@ import {
   simulateRuleEvaluation,
   simulateTargetScenario,
 } from '../src/shared/rulesEngine';
+import { computeRempOfficialMatrix } from '../src/shared/rempEngine';
+import { evaluatePatientsRedFlags } from '../src/shared/pscvDeterministicCopilot';
 import { buildCureptoSeedState } from '../src/server/seedCurepto';
 import { ROLES_CATALOG } from '../src/shared/roles';
 
@@ -792,5 +794,50 @@ describe('PSCV Intelligence PRO — Motor Central de Reglas y Estadísticas', ()
     expect(retDoneRes.state).toBe('Vigente');
     expect(retDoneRes.hasPerformedExam).toBe(true);
     expect(retDoneRes.isMissing).toBe(false);
+  });
+
+  it('excluye automáticamente a pacientes marcados como Fallecido de metas activas, REM-P4, necesidades y banderas rojas', () => {
+    const activePatient = structuredClone(seed.patients[0]);
+    activePatient.programStatus = 'Activo';
+    activePatient.vitals = [
+      {
+        id: 'v-crisis',
+        measuredAt: `${cutDate}T10:00:00Z`,
+        pas: 192,
+        pad: 112,
+        method: 'Estándar consulta',
+        weightKg: 75,
+        heightCm: 165,
+        bmi: 27.5,
+        waistCm: 95,
+        source: 'Test',
+      },
+    ];
+    expect(generatePatientNeeds(activePatient, seed.clinicalRules, cutDate).length).toBeGreaterThan(0);
+
+    const deceasedPatient = structuredClone(activePatient);
+    deceasedPatient.programStatus = 'Fallecido';
+    deceasedPatient.deceasedAt = cutDate;
+
+    expect(generatePatientNeeds(deceasedPatient, seed.clinicalRules, cutDate)).toEqual([]);
+    const metrics = computeDashboardMetrics([deceasedPatient], [], [], [], [], [], cutDate);
+    expect(metrics.activeUnderControl).toBe(0);
+    const remp = computeRempOfficialMatrix([deceasedPatient], cutDate);
+    expect(remp.activePatientsEvaluated).toBe(0);
+    const redFlags = evaluatePatientsRedFlags([deceasedPatient], cutDate);
+    expect(redFlags).toHaveLength(0);
+
+    for (const status of [
+      'Abandono',
+      'Alta clínica',
+      'Derivado nivel secundario',
+      'Rechazo voluntario',
+    ] as const) {
+      const discharged = structuredClone(activePatient);
+      discharged.programStatus = status;
+      expect(generatePatientNeeds(discharged, seed.clinicalRules, cutDate)).toEqual([]);
+      expect(computeRempOfficialMatrix([discharged], cutDate).activePatientsEvaluated).toBe(0);
+      expect(evaluatePatientsRedFlags([discharged], cutDate)).toHaveLength(0);
+    }
   });
 });

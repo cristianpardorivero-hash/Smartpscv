@@ -53,7 +53,9 @@ export function ContinuityRescueView({
   const metrics = useMemo(() => {
     const pending = rescues.filter((r) => r.status === 'Pendiente de rescate').length;
     const inProcess = rescues.filter((r) => r.status === 'En proceso de rescate').length;
-    const active = rescues.filter((r) => r.status !== 'Rescate efectivo');
+    const active = rescues.filter(
+      (r) => r.status !== 'Rescate efectivo' && patientMap.get(r.patientId)?.programStatus === 'Activo'
+    );
     const ruralActive = active.filter((r) => patientMap.get(r.patientId)?.rurality === 'Rural').length;
     const criticalDelay = active.filter((r) => r.daysOverdue > 45).length;
     const effective = rescues.filter((r) => r.status === 'Rescate efectivo').length;

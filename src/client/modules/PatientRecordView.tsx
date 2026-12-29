@@ -19,6 +19,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   User,
+  UserX,
 } from 'lucide-react';
 import {
   computeExamValidity,
@@ -44,6 +45,7 @@ import {
 import { pscvApi } from '../api';
 import { FootAnatomicalDiagram } from '../components/FootAnatomicalDiagram';
 import { PatientCopilotTab } from '../components/PatientCopilotTab';
+import { ProgramStatusModal } from '../components/ProgramStatusModal';
 import { ChartTooltip, ModalDialog, StatusIndicator, Surface } from '../components/ui';
 
 type PatientTabId =
@@ -114,8 +116,10 @@ export function PatientRecordView({
   const [rawFilter, setRawFilter] = useState('');
   const [showEmptyCaptured, setShowEmptyCaptured] = useState(false);
   const [expandedEncounterId, setExpandedEncounterId] = useState<string | null>(null);
+  const [showStatusModal, setShowStatusModal] = useState(false);
 
   const canViewClinical = roleDef.canViewClinicalDetail;
+  const canManageProgramStatus = roleDef.canEditClinical || roleDef.canManageAppointments;
   const targets = useMemo(() => getIndividualClinicalTargets(patient), [patient]);
 
   // Quick clinical forms state
@@ -560,7 +564,7 @@ export function PatientRecordView({
           Volver a nómina de pacientes
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {canViewClinical && (
             <button
               type="button"
@@ -571,7 +575,21 @@ export function PatientRecordView({
               HL7 FHIR R4 (Preparación)
             </button>
           )}
-          {roleDef.canManageAppointments && (
+          {canManageProgramStatus && (
+            <button
+              type="button"
+              onClick={() => setShowStatusModal(true)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors ${
+                patient.programStatus === 'Activo'
+                  ? 'border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100/80 dark:hover:bg-rose-950/50'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              <UserX className="w-3.5 h-3.5" />
+              {patient.programStatus === 'Activo' ? 'Egreso / Fallecido' : 'Cambiar Estado'}
+            </button>
+          )}
+          {roleDef.canManageAppointments && patient.programStatus === 'Activo' && (
             <button
               type="button"
               onClick={() => onRequestAppointment(patient)}
@@ -603,8 +621,18 @@ export function PatientRecordView({
                   {patient.fullName}
                 </h2>
                 <StatusIndicator
-                  tone={patient.programStatus === 'Activo' ? 'success' : 'neutral'}
-                  label={`Programa ${patient.program} · ${patient.programStatus}`}
+                  tone={
+                    patient.programStatus === 'Activo'
+                      ? 'success'
+                      : patient.programStatus === 'Fallecido'
+                      ? 'danger'
+                      : 'neutral'
+                  }
+                  label={`Programa ${patient.program} · ${patient.programStatus}${
+                    patient.programStatus === 'Fallecido' && patient.deceasedAt
+                      ? ` (${patient.deceasedAt})`
+                      : ''
+                  }`}
                 />
                 {canViewClinical && isPatientType1Diabetes(patient) && (
                   <StatusIndicator tone="info" label="DM1 (CIE-10 E10)" />
@@ -627,6 +655,14 @@ export function PatientRecordView({
                 <span>Sector {patient.sectorName} ({patient.rurality})</span>
                 <span>·</span>
                 <span>Resp: {patient.responsibleName}</span>
+                {patient.programStatus !== 'Activo' && patient.programStatusReason && (
+                  <>
+                    <span>·</span>
+                    <span className="text-rose-700 dark:text-rose-300 font-medium">
+                      Egreso: {patient.programStatusReason}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -2475,6 +2511,24 @@ export function PatientRecordView({
           {fhirJson}
         </pre>
       </ModalDialog>
+
+      <ProgramStatusModal
+        open={showStatusModal}
+        patient={patient}
+        defaultDate={cutDate}
+        onClose={() => setShowStatusModal(false)}
+        onUpdated={(res) => {
+          onPatientUpdated(res.patient);
+          const extras: string[] = [];
+          if (res.cancelledAppointments > 0) extras.push(`${res.cancelledAppointments} cita(s) cerrada(s)`);
+          if (res.closedRescues > 0) extras.push(`${res.closedRescues} rescate(s) cerrado(s)`);
+          notify(
+            `Estado actualizado a ${res.patient.programStatus}${
+              extras.length > 0 ? ` (${extras.join(', ')})` : ''
+            }.`
+          );
+        }}
+      />
     </div>
   );
 }

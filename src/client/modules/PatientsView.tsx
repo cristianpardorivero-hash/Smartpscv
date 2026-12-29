@@ -277,7 +277,7 @@ export function PatientsView({
   }, [patients, openNeedCounts]);
 
   const activeSegTab = useMemo(() => {
-    if (filterStatus === 'INACTIVE_GROUP' || filterStatus === 'Pasivo' || filterStatus === 'Trasladado') {
+    if (filterStatus === 'INACTIVE_GROUP' || (filterStatus !== 'ALL' && filterStatus !== 'Activo')) {
       return 'inactive';
     }
     if (filterMissedOnly) return 'missed';
@@ -499,12 +499,15 @@ export function PatientsView({
       }),
       columnHelper.accessor('programStatus', {
         header: 'Estado',
-        cell: (info) => (
-          <StatusIndicator
-            tone={info.getValue() === 'Activo' ? 'success' : 'neutral'}
-            label={info.getValue()}
-          />
-        ),
+        cell: (info) => {
+          const val = info.getValue();
+          return (
+            <StatusIndicator
+              tone={val === 'Activo' ? 'success' : val === 'Fallecido' ? 'danger' : 'neutral'}
+              label={val}
+            />
+          );
+        },
       }),
       columnHelper.accessor('sectorName', {
         header: 'Sector',
@@ -862,7 +865,7 @@ export function PatientsView({
             },
             {
               id: 'inactive',
-              label: 'Pasivos / Trasl.',
+              label: 'Inactivos / Egr.',
               count: patientSummary.inactiveCount,
               dotColorClass: 'bg-slate-400',
             },
@@ -1032,9 +1035,15 @@ export function PatientsView({
             >
               <option value="ALL">Estado: Todos</option>
               <option value="Activo">Estado: Activo</option>
-              <option value="Pasivo">Estado: Pasivo</option>
+              <option value="Fallecido">Estado: Fallecido</option>
               <option value="Trasladado">Estado: Trasladado</option>
-              <option value="INACTIVE_GROUP">Pasivos y Trasladados</option>
+              <option value="Abandono">Estado: Abandono</option>
+              <option value="Pasivo">Estado: Pasivo</option>
+              <option value="Alta clínica">Estado: Alta clínica</option>
+              <option value="Derivado nivel secundario">Estado: Derivado nivel sec.</option>
+              <option value="Rechazo voluntario">Estado: Rechazo voluntario</option>
+              <option value="Egresado">Estado: Egresado (Otro)</option>
+              <option value="INACTIVE_GROUP">Inactivos / Egresados (Todos)</option>
             </select>
             <select
               value={filterDiagnosis}

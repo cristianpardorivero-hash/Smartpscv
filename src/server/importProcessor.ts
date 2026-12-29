@@ -618,14 +618,14 @@ export function executeNominalImport({
         rec.controlDate || rec.attentionDate || state.defaultCutDate
       );
 
-      if (patient.sectorName === 'Sin sector') {
+      if (patient.programStatus === 'Activo' && patient.sectorName === 'Sin sector') {
         const sectorNote =
           rec.dqNotes.find((n) => n.toLowerCase().includes('sector')) || 'Registro sin sector territorial asignado.';
         pushUniqueOpenDq(patient, 'Sin sector asignado', 'Media', sectorNote, `Detectado en carga ${filename}`, true);
       }
 
       const clinicalDiscrepancies = rec.dqNotes.filter((n) => !n.toLowerCase().includes('sector'));
-      if (clinicalDiscrepancies.length > 0) {
+      if (patient.programStatus === 'Activo' && clinicalDiscrepancies.length > 0) {
         const desc = clinicalDiscrepancies.join(' · ');
         pushUniqueOpenDq(
           patient,

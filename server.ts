@@ -2429,6 +2429,113 @@ app.patch(
   }
 );
 
+const programStatusPatchSchema = z.object({
+  programStatus: z.enum([
+    'Activo',
+    'Pasivo',
+    'Egresado',
+    'Trasladado',
+    'Fallecido',
+    'Abandono',
+    'Alta clínica',
+    'Derivado nivel secundario',
+    'Rechazo voluntario',
+  ]),
+  reason: z.string().trim().max(300).optional(),
+  effectiveDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+});
+
+app.patch(
+  '/api/patients/:id/program-status',
+  requirePerm((r) => r.canEditClinical || r.canManageAppointments),
+  (req, res) => {
+    const parsed = programStatusPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Datos inválidos para cambio de estado del paciente.' });
+      return;
+    }
+    const authed = req as unknown as AuthedRequest;
+    const state = repo.getState();
+    const patient = state.patients.find((p) => p.id === req.params.id);
+    if (!assertPatientAccess(authed, patient, res)) return;
+    if (!assertPatientNotProcessingBlocked(patient, res, 'el cambio de estado en el programa')) return;
+
+    const d = parsed.data;
+    const prevStatus = patient.programStatus;
+    const effectiveDate = d.effectiveDate || getCurrentChileIsoDate();
+    const cleanReason = d.reason?.trim() || null;
+
+    patient.programStatus = d.programStatus;
+    patient.programStatusUpdatedAt = new Date().toISOString();
+    patient.programStatusReason = cleanReason;
+    patient.deceasedAt = d.programStatus === 'Fallecido' ? effectiveDate : null;
+
+    let cancelledAppointments = 0;
+    let closedRescues = 0;
+
+    if (d.programStatus !== 'Activo') {
+      patient.nextControlAt = null;
+      patient.isMissedFollowUp = false;
+
+      for (const apt of state.appointments) {
+        if (
+          apt.patientId === patient.id &&
+          apt.stage !== 'Atención realizada' &&
+          apt.lifecycleState !== 'Cancelación' &&
+          apt.lifecycleState !== 'Cierre de necesidad'
+        ) {
+          apt.lifecycleState = 'Cancelación';
+          apt.notes = `${apt.notes ? `${apt.notes} · ` : ''}Cierre automático por estado ${d.programStatus} (${effectiveDate})`;
+          cancelledAppointments++;
+        }
+      }
+
+      for (const rescue of state.rescues) {
+        if (
+          rescue.patientId === patient.id &&
+          (rescue.status === 'Pendiente de rescate' || rescue.status === 'En proceso de rescate')
+        ) {
+          rescue.status = 'Barrera de acceso identificada';
+          rescue.accessBarriers = `Egreso del programa: ${d.programStatus}${cleanReason ? ` · ${cleanReason}` : ''}`;
+          rescue.attempts.unshift({
+            id: `att-${crypto.randomUUID().slice(0, 8)}`,
+            attemptedAt: `${effectiveDate}T12:00:00Z`,
+            modality: 'Contacto mediante red de apoyo autorizada',
+            outcome: 'Rechaza atención temporalmente',
+            notes: `Cierre automático de rescate por cambio de estado a ${d.programStatus}${cleanReason ? `: ${cleanReason}` : ''}`,
+            performedBy: authed.activeUser.fullName,
+          });
+          closedRescues++;
+        }
+      }
+    }
+
+    repo.recomputePatientAndNeeds(patient);
+    repo.save();
+    repo.appendAudit({
+      user: authed.activeUser,
+      actionType: 'CAMBIO_ESTADO_PROGRAMA_PACIENTE',
+      entityType: 'Patient',
+      entityId: patient.id,
+      previousState: { programStatus: prevStatus },
+      newState: {
+        programStatus: patient.programStatus,
+        deceasedAt: patient.deceasedAt,
+        cancelledAppointments,
+        closedRescues,
+      },
+      reason: cleanReason || `Cambio de estado de ${prevStatus} a ${patient.programStatus}`,
+      ...authed.reqMeta,
+    });
+
+    const responsePatient = authed.roleDef.canViewClinicalDetail ? patient : projectPatientForSome(patient);
+    res.json({ patient: responsePatient, cancelledAppointments, closedRescues });
+  }
+);
+
 const needPatchSchema = z.object({
   status: z.enum(['Abierta', 'En gestión', 'Citada', 'Pospuesta', 'Derivada', 'Resuelta', 'Descartada']).optional(),
   responsibleName: z.string().min(2).max(120).optional(),
@@ -2580,6 +2687,12 @@ app.post(
     const d = parsed.data;
     const patient = state.patients.find((p) => p.id === d.patientId);
     if (!assertPatientAccess(authed, patient, res)) return;
+    if (patient.programStatus !== 'Activo') {
+      res.status(400).json({
+        error: `No se pueden solicitar citas porque el paciente se encuentra en estado ${patient.programStatus} (inactivo).`,
+      });
+      return;
+    }
 
     // Deduplicate open appointments for same need or same patient + appointmentType
     const existingOpen = state.appointments.find(
@@ -2690,7 +2803,7 @@ app.post(
 
     for (const pid of parsed.data.patientIds) {
       const patient = state.patients.find((p) => p.id === pid);
-      if (!patient) continue;
+      if (!patient || patient.programStatus !== 'Activo') continue;
       const existing = state.appointments.find(
         (a) =>
           a.patientId === pid &&

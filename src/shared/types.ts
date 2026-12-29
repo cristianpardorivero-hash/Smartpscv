@@ -471,6 +471,17 @@ export interface GESTracking {
   deadlineAt: string;
 }
 
+export type PatientProgramStatus =
+  | 'Activo'
+  | 'Pasivo'
+  | 'Egresado'
+  | 'Trasladado'
+  | 'Fallecido'
+  | 'Abandono'
+  | 'Alta clínica'
+  | 'Derivado nivel secundario'
+  | 'Rechazo voluntario';
+
 export interface Patient {
   id: string;
   institutionId: string;
@@ -486,7 +497,10 @@ export interface Patient {
   addressLocality: string;
   phoneMasked: string;
   program: 'PSCV' | 'ECICEP' | 'Integrado';
-  programStatus: 'Activo' | 'Pasivo' | 'Egresado' | 'Trasladado';
+  programStatus: PatientProgramStatus;
+  programStatusUpdatedAt?: string | null;
+  programStatusReason?: string | null;
+  deceasedAt?: string | null;
   enrolledAt: string;
   responsibleUserId: string;
   responsibleName: string;

@@ -493,6 +493,21 @@ export const pscvApi = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+  updatePatientProgramStatus: (
+    patientId: string,
+    body: {
+      programStatus: Patient['programStatus'];
+      reason?: string;
+      effectiveDate?: string;
+    }
+  ) =>
+    apiFetch<{ patient: Patient; cancelledAppointments: number; closedRescues: number }>(
+      `/api/patients/${patientId}/program-status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }
+    ),
   updateNeed: (id: string, body: Record<string, unknown>) =>
     apiFetch<{ need: ClinicalNeed }>(`/api/needs/${id}`, {
       method: 'PATCH',
