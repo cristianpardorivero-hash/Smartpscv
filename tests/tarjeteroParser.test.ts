@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import ExcelJS from 'exceljs';
 import {
   detectPieDiabeticoHeaders,
   detectTarjeteroHeaders,
@@ -8,8 +9,10 @@ import {
   parsePieDiabeticoRow,
   parseTarjeteroRow,
   PIE_DIABETICO_CANONICAL_HEADERS,
+  realignTarjeteroSheetRows,
   TARJETERO_CANONICAL_HEADERS,
 } from '../src/shared/tarjeteroParser';
+import { parseUploadedSpreadsheet } from '../src/server/excelService';
 import { buildCureptoSeedState } from '../src/server/seedCurepto';
 import { executeNominalImport } from '../src/server/importProcessor';
 import { generatePatientNeeds, isCapturedColumnTruthy } from '../src/shared/rulesEngine';
@@ -336,6 +339,161 @@ describe('Tarjetero Cardiovascular SISMAULE Parser & Normalizer', () => {
     const row68 = remp.rows.find((r) => r.excelRow === 68);
     expect(row68?.totals[0]).toBe(0);
   });
+
+  it('realinea automáticamente columnas corridas +1 cuando falta "Hipoglicemiantes Orales" en encabezados SISMAULE (80 cols + Col_81)', async () => {
+    // Reproduce exactamente el caso reportado en Tarjetero (1 al 24 dic 2026.xls.xlsx):
+    // El encabezado omite "Hipoglicemiantes Orales" (80 encabezados en vez de 81),
+    // desplazando las columnas desde "Enalapril, Losartán" en adelante en +1 respecto a la fila de datos.
+    const shiftedHeaders = TARJETERO_CANONICAL_HEADERS.filter((h) => h !== 'Hipoglicemiantes Orales');
+    expect(shiftedHeaders.length).toBe(80);
+
+    const buildShiftedRow = (overrides: Record<string, string | number>) => {
+      const r: Record<string, string | number> = {};
+      for (const h of shiftedHeaders) {
+        r[h] = h in overrides ? overrides[h] : '';
+      }
+      if ('Col_81' in overrides) {
+        r['Col_81'] = overrides['Col_81'];
+      }
+      return r;
+    };
+
+    const shiftedRow = buildShiftedRow({
+      Nº: 1,
+      'F.Atención': '03/12/2026',
+      'Hora del Registro': '17:01:28',
+      Rem: 449,
+      Prestacion: '34637 Examenes Prestaciones Tarjeta Control Cardiovascular',
+      'Estable.': '16-106:Hospital de Curepto',
+      Funcionario: '10092869 FUENTES VALLEJOS CECILIA VERONICA',
+      'Tipo-Funcionario': 'ENFERMERA (O)',
+      Paciente: '7867396 SOTO REYES MARÍA MIREYA',
+      Sexo: 'F',
+      'Edad Expresada en Años': 65,
+      Sector: 'Urbano Curepto',
+      'Estado Nutricional': '3:Sobrepeso',
+      'Riesgo Cardiovascular': 'Alto',
+      'ENFERMEDAD RENAL CRÓNICA - Pauta de detección': 'No Evaluado',
+      'Población Migrante': 'No',
+      'Tipo de Atención': 'Control',
+      'Usando Protocolo Hearts.': 'No',
+      'Vigencia Fondo de Ojo': '',
+      'Ácido Acetilsalicílico': 'Estatina',
+      'Otros Antihipertensivos': 'Ácido Acetilsalicílico',
+      Obesidad: 'Dislipidemia',
+      Diabetes: 'Hipertensión',
+      'Ulcera Activa Pie Diabético': 'Antecedentes de Infarto (IAM)',
+      Col_81: 'Enfermedad carotídea',
+    });
+
+    // 1) Verificación directa por parseTarjeteroRow
+    const parsedDirect = parseTarjeteroRow(shiftedRow, '2026-12-03', 0);
+    expect(parsedDirect.rawFields['Estatina']).toBe('Estatina');
+    expect(parsedDirect.rawFields['Ácido Acetilsalicílico']).toBe('Ácido Acetilsalicílico');
+    expect(parsedDirect.rawFields['Dislipidemia']).toBe('Dislipidemia');
+    expect(parsedDirect.rawFields['Hipertensión']).toBe('Hipertensión');
+    expect(parsedDirect.rawFields['Antecedentes de Infarto (IAM)']).toBe('Antecedentes de Infarto (IAM)');
+    expect(parsedDirect.rawFields['Enfermedad carotídea']).toBe('Enfermedad carotídea');
+    expect(parsedDirect.rawFields['Otros Antihipertensivos']).toBeNull();
+    expect(parsedDirect.rawFields['Obesidad']).toBeNull();
+    expect(parsedDirect.rawFields['Diabetes']).toBeNull();
+    expect(parsedDirect.rawFields['Ulcera Activa Pie Diabético']).toBeNull();
+
+    expect(parsedDirect.diagnoses).toEqual(expect.arrayContaining(['HTA', 'Dislipidemia', 'IAM', 'EAP']));
+    expect(parsedDirect.diagnoses).not.toContain('DM2');
+    expect(parsedDirect.diagnoses).not.toContain('Obesidad');
+    expect(parsedDirect.footFlags.activeUlcer).toBe(false);
+    expect(parsedDirect.complications.iam).toBe(true);
+    expect(parsedDirect.complications.carotid).toBe(true);
+    expect(parsedDirect.medications.map((m) => m.activeIngredient)).toEqual(
+      expect.arrayContaining(['Estatina (Atorvastatina / Simvastatina)', 'Ácido Acetilsalicílico (AAS)'])
+    );
+    expect(parsedDirect.medications.some((m) => m.activeIngredient === 'Otros Antihipertensivos')).toBe(false);
+
+    // 2) Verificación a nivel de hoja (realignTarjeteroSheetRows) incluyendo una segunda fila sin marcadores propios (solo valores vacíos / Sí)
+    const quietSecondRow = buildShiftedRow({
+      Nº: 2,
+      'F.Atención': '03/12/2026',
+      Paciente: '6444472 ESTAY GONZÁLEZ VÍCTOR MANUEL',
+      'Enalapril, Losartán': 'Hipoglicemiantes Orales',
+      Tabaquismo: 'Sí', // En 80 cols sin Hipoglicemiantes, la columna llamada Tabaquismo corresponde realmente a Sedentarismo!
+      Col_81: '',
+    });
+    const alignedSheet = realignTarjeteroSheetRows([shiftedRow, quietSecondRow]);
+    expect(alignedSheet[0]['Hipoglicemiantes Orales']).toBe('');
+    expect(alignedSheet[0]['Estatina']).toBe('Estatina');
+    expect(alignedSheet[0]['Enfermedad carotídea']).toBe('Enfermedad carotídea');
+    expect(alignedSheet[1]['Hipoglicemiantes Orales']).toBe('Hipoglicemiantes Orales');
+    expect(alignedSheet[1]['Sedentarismo']).toBe('Sí');
+    expect(alignedSheet[1]['Tabaquismo']).toBe('');
+
+    // 3) Verificación end-to-end mediante parseUploadedSpreadsheet (ExcelJS .xlsx con 80 encabezados y 81 columnas de datos)
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Tarjetero');
+    ws.addRow(shiftedHeaders);
+    const dataValues = shiftedHeaders.map((h) => shiftedRow[h] ?? '');
+    dataValues.push('Enfermedad carotídea'); // Col 81 más allá del largo del encabezado (80)
+    ws.addRow(dataValues);
+    const xlsxBuf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsedFile = await parseUploadedSpreadsheet('1 al 24 dic 2026.xls.xlsx', xlsxBuf.toString('base64'));
+    const parsedRows = parsedFile.sheetsData['Tarjetero'];
+    expect(parsedRows.length).toBe(1);
+    expect(Object.keys(parsedRows[0]).length).toBe(81);
+    expect(parsedRows[0]['Estatina']).toBe('Estatina');
+    expect(parsedRows[0]['Ácido Acetilsalicílico']).toBe('Ácido Acetilsalicílico');
+    expect(parsedRows[0]['Dislipidemia']).toBe('Dislipidemia');
+    expect(parsedRows[0]['Hipertensión']).toBe('Hipertensión');
+    expect(parsedRows[0]['Antecedentes de Infarto (IAM)']).toBe('Antecedentes de Infarto (IAM)');
+    expect(parsedRows[0]['Enfermedad carotídea']).toBe('Enfermedad carotídea');
+    expect(parsedRows[0]['Diabetes']).toBe('');
+
+    // 4) Verificación re-importación limpia sobre paciente previamente guardado con columnas corridas
+    const state = buildCureptoSeedState();
+    const brokenRow = parseTarjeteroRow(
+      buildShiftedRow({
+        Paciente: '7867396 SOTO REYES MARÍA MIREYA',
+        'F.Atención': '03/12/2026',
+        Diabetes: 'Sí',
+      }),
+      '2026-12-03',
+      0
+    );
+    // Simula un estado previo con columna desplazada guardada en capturedColumns
+    executeNominalImport({
+      state,
+      filename: '1 al 24 dic 2026.xls.xlsx',
+      importType: 'Tarjetero Cardiovascular',
+      rows: [
+        {
+          ...brokenRow,
+          rawFields: { ...brokenRow.rawFields, Diabetes: 'Hipertensión' },
+        },
+      ],
+      institutionId: 'inst-curepto',
+      replaceSynthetic: true,
+      activeUser: state.users[0],
+      recomputePatientAndNeeds: () => {},
+    });
+    expect(state.patients[0].capturedColumns?.['Diabetes']?.value).toBe('Hipertensión');
+
+    // Re-importar la misma planilla ya realineada limpia las columnas obsoletas del mismo archivo
+    const cleanParsed = parseTarjeteroRow(parsedRows[0], '2026-12-03', 0);
+    executeNominalImport({
+      state,
+      filename: '1 al 24 dic 2026.xls.xlsx',
+      importType: 'Tarjetero Cardiovascular',
+      rows: [cleanParsed],
+      institutionId: 'inst-curepto',
+      replaceSynthetic: false,
+      activeUser: state.users[0],
+      recomputePatientAndNeeds: () => {},
+    });
+    expect(state.patients[0].capturedColumns?.['Diabetes']).toBeUndefined();
+    expect(state.patients[0].capturedColumns?.['Hipertensión']?.value).toBe('Hipertensión');
+    expect(state.patients[0].capturedColumns?.['Estatina']?.value).toBe('Estatina');
+    expect(state.patients[0].encounters[0].rawPayload?.['Estatina']).toBe('Estatina');
+  });
 });
+
 
 

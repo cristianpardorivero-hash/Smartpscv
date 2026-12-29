@@ -982,6 +982,40 @@ export interface CopilotStructuredResponse {
   limitaciones: string;
   fuenteNormativa: string;
   accionesSugeridas: string[];
+  modoMotor?: 'deterministico_local' | 'ia_externa';
+  versionMotor?: string;
+}
+
+export type DeterministicAlertSeverity = 'CRITICA' | 'ALTA' | 'MEDIA' | 'BAJA';
+
+export interface DeterministicAlertEvaluated {
+  id: string;
+  prioridad: number;
+  categoria: string;
+  severidad: DeterministicAlertSeverity;
+  mensaje_clinico: string;
+  accion_sugerida: string;
+  referencia_guia: string;
+  garantia_ges_asociada: string | null;
+}
+
+export interface DeterministicPatientEvaluation {
+  versionMotor: string;
+  fechaEvaluacion: string;
+  alertas: DeterministicAlertEvaluated[];
+  conteoPorSeveridad: Record<DeterministicAlertSeverity, number>;
+  garantiasGesSugeridas: string[];
+  requiereEvaluacionUrgente: boolean;
+}
+
+export interface PatientCopilotClinicalOverrides {
+  deshidratacion_aguda?: boolean;
+  sintomas_dano_organo_blanco?: boolean;
+  sintomas_catabolicos_dm?: boolean;
+  escala_fragilidad_cfs?: number | null;
+  en_dialisis?: boolean;
+  embarazo_o_deseo?: boolean;
+  potasio_meq_l?: number | null;
 }
 
 export interface PatientCopilotStructuredResponse {
@@ -996,6 +1030,9 @@ export interface PatientCopilotStructuredResponse {
   planCuidadosSugerido: string[];
   consegeriaPaciente: string;
   fuenteNormativa: string;
+  modoMotor?: 'deterministico_local' | 'hibrido_ia';
+  avisoClinico?: string;
+  evaluacionDeterministica?: DeterministicPatientEvaluation;
 }
 
 export interface IndividualClinicalTargets {

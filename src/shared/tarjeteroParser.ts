@@ -264,6 +264,36 @@ export function detectTarjeteroHeaders(headers: string[]): boolean {
   return hasPaciente && hits >= 3;
 }
 
+export const TARJETERO_TAIL_CANONICAL_HEADERS = [
+  'Hipoglicemiantes Orales',
+  'Enalapril, Losartán',
+  'Insulina',
+  'Estatina',
+  'Ácido Acetilsalicílico',
+  'Otros Antihipertensivos',
+  'Sedentarismo',
+  'Tabaquismo',
+  'Dislipidemia',
+  'Obesidad',
+  'Hipertensión',
+  'Diabetes',
+  'Retinopatía Diabética',
+  'Antecedentes de Infarto (IAM)',
+  'Ulcera Activa Pie Diabético',
+  'Nefropatía',
+  'Enfermedad Arterial Periférica (pulsos)',
+  'Paciente Amputado Pie Diabético',
+  'Neuropatía Diabética Sensitiva',
+  'Insuficiencia Cardíaca',
+  'Antec. Enf. CardioVascular Aterosclerótica',
+  'Sin Complicaciones',
+  'Ulcera Venosa Activa',
+  'Accidente Cerebro Vascular Isquémico',
+  'Accidente Cerebro Vascular Hemorragico',
+  'Enfermedad aórtica aterosclerótica',
+  'Enfermedad carotídea',
+] as const;
+
 export const TARJETERO_CANONICAL_HEADERS = [
   'Nº',
   'F.Atención',
@@ -319,34 +349,225 @@ export const TARJETERO_CANONICAL_HEADERS = [
   'Usando Protocolo Hearts.',
   'Hipoglicemia (3 Episodios en 1 año)',
   'Vigencia Fondo de Ojo',
-  'Hipoglicemiantes Orales',
-  'Enalapril, Losartán',
-  'Insulina',
-  'Estatina',
-  'Ácido Acetilsalicílico',
-  'Otros Antihipertensivos',
-  'Sedentarismo',
-  'Tabaquismo',
-  'Dislipidemia',
-  'Obesidad',
-  'Hipertensión',
-  'Diabetes',
-  'Retinopatía Diabética',
-  'Antecedentes de Infarto (IAM)',
-  'Ulcera Activa Pie Diabético',
-  'Nefropatía',
-  'Enfermedad Arterial Periférica (pulsos)',
-  'Paciente Amputado Pie Diabético',
-  'Neuropatía Diabética Sensitiva',
-  'Insuficiencia Cardíaca',
-  'Antec. Enf. CardioVascular Aterosclerótica',
-  'Sin Complicaciones',
-  'Ulcera Venosa Activa',
-  'Accidente Cerebro Vascular Isquémico',
-  'Accidente Cerebro Vascular Hemorragico',
-  'Enfermedad aórtica aterosclerótica',
-  'Enfermedad carotídea',
+  ...TARJETERO_TAIL_CANONICAL_HEADERS,
 ];
+
+const TAIL_MARKER_BY_NORM = new Map<string, { header: string; index: number }>(
+  TARJETERO_TAIL_CANONICAL_HEADERS.map((header, index) => [normalizeHeader(header), { header, index }])
+);
+
+function isRelocatableSourceHeader(headerKey: string): boolean {
+  const normKey = normalizeHeader(headerKey);
+  if (TAIL_MARKER_BY_NORM.has(normKey)) return true;
+  if (/^col[\s_]*\d+$/i.test(headerKey.trim())) return true;
+  if (normKey === 'vigencia fondo de ojo' || normKey === 'hipoglicemia 3 episodios en 1 ano') return true;
+  return false;
+}
+
+export function detectTarjeteroTailShift(
+  headers: string[],
+  rows: Record<string, unknown>[]
+): { anchorOffset: number; shiftedHits: number; alignedHits: number } | null {
+  if (!headers || headers.length === 0 || !rows || rows.length === 0) return null;
+
+  let firstMarkerOrVigencia = -1;
+  for (let i = 0; i < headers.length; i++) {
+    const nh = normalizeHeader(headers[i]);
+    if (nh === 'vigencia fondo de ojo' || TAIL_MARKER_BY_NORM.has(nh)) {
+      firstMarkerOrVigencia = i;
+      break;
+    }
+  }
+  if (firstMarkerOrVigencia === -1) return null;
+
+  const startScanIdx = Math.max(0, firstMarkerOrVigencia - 2);
+  let alignedHits = 0;
+  const anchorCounts = new Map<number, number>();
+
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    for (let colIdx = startScanIdx; colIdx < headers.length; colIdx++) {
+      const h = headers[colIdx];
+      const rawVal = row[h];
+      if (rawVal === undefined || rawVal === null || rawVal === '') continue;
+      const normVal = normalizeHeader(String(rawVal));
+      if (!normVal) continue;
+      const match = TAIL_MARKER_BY_NORM.get(normVal);
+      if (!match) continue;
+      const normH = normalizeHeader(h);
+      if (normH === normVal) {
+        alignedHits++;
+      } else if (isRelocatableSourceHeader(h)) {
+        const candidateAnchor = colIdx - match.index;
+        if (candidateAnchor >= startScanIdx && candidateAnchor < headers.length) {
+          anchorCounts.set(candidateAnchor, (anchorCounts.get(candidateAnchor) ?? 0) + 1);
+        }
+      }
+    }
+  }
+
+  if (anchorCounts.size === 0) return null;
+
+  let bestAnchor = -1;
+  let bestCount = 0;
+  for (const [anchor, count] of anchorCounts.entries()) {
+    if (count > bestCount) {
+      bestAnchor = anchor;
+      bestCount = count;
+    }
+  }
+
+  if (bestAnchor < 0 || bestCount === 0) return null;
+  // Require strict dominance over aligned hits (prevents shifting when only 1 column like Hipoglicemiantes was misplaced)
+  if (!(alignedHits === 0 || bestCount > alignedHits * 2)) {
+    return null;
+  }
+
+  // Ensure the target range actually represents a contiguous Tarjetero tail section
+  const tailHeaderMatches = headers
+    .slice(bestAnchor, bestAnchor + TARJETERO_TAIL_CANONICAL_HEADERS.length)
+    .filter((h) => TAIL_MARKER_BY_NORM.has(normalizeHeader(h))).length;
+  if (tailHeaderMatches < 5) {
+    return null;
+  }
+
+  // Safety: never overwrite 'Vigencia Fondo de Ojo' if it holds real retinal validity strings
+  const anchorNorm = normalizeHeader(headers[bestAnchor]);
+  if (anchorNorm === 'vigencia fondo de ojo') {
+    const hasRetinalStrings = rows.some((r) => {
+      const nv = normalizeHeader(String(r?.[headers[bestAnchor]] ?? ''));
+      return nv.includes('vigente') || nv.includes('no aplica');
+    });
+    if (hasRetinalStrings) return null;
+  }
+
+  return { anchorOffset: bestAnchor, shiftedHits: bestCount, alignedHits };
+}
+
+function realignRowWithTailAnchor(
+  row: Record<string, unknown>,
+  headers: string[],
+  anchorOffset: number
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (let i = 0; i < anchorOffset; i++) {
+    out[headers[i]] = row[headers[i]];
+  }
+  for (let k = 0; k < TARJETERO_TAIL_CANONICAL_HEADERS.length; k++) {
+    const canonHeader = TARJETERO_TAIL_CANONICAL_HEADERS[k];
+    const srcIdx = anchorOffset + k;
+    out[canonHeader] = srcIdx < headers.length ? (row[headers[srcIdx]] ?? '') : '';
+  }
+  const tailEnd = anchorOffset + TARJETERO_TAIL_CANONICAL_HEADERS.length;
+  for (let j = tailEnd; j < headers.length; j++) {
+    const extraKey = headers[j];
+    if (!(extraKey in out)) {
+      out[extraKey] = row[extraKey];
+    }
+  }
+  return out;
+}
+
+function relocateDisplacedTailMarkers(rawRow: Record<string, unknown>): Record<string, unknown> {
+  const moves: Array<{ fromKey: string; toKey: string; value: unknown; toNorm: string }> = [];
+  for (const [key, val] of Object.entries(rawRow)) {
+    if (typeof val !== 'string' || !val.trim()) continue;
+    if (!isRelocatableSourceHeader(key)) continue;
+    const normVal = normalizeHeader(val);
+    const match = TAIL_MARKER_BY_NORM.get(normVal);
+    if (!match) continue;
+    if (normalizeHeader(key) !== normVal) {
+      moves.push({ fromKey: key, toKey: match.header, value: val.trim(), toNorm: normVal });
+    }
+  }
+  if (moves.length === 0) return rawRow;
+
+  const clearedKeys = new Set(moves.map((m) => m.fromKey));
+  const draft: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rawRow)) {
+    draft[k] = clearedKeys.has(k) ? '' : v;
+  }
+
+  const existingNormToKey = new Map<string, string>();
+  for (const k of Object.keys(draft)) {
+    existingNormToKey.set(normalizeHeader(k), k);
+  }
+
+  const missingCanonicalInserts: Array<{ key: string; value: unknown; tailIdx: number }> = [];
+  for (const m of moves) {
+    const existingKey = existingNormToKey.get(m.toNorm);
+    if (existingKey) {
+      draft[existingKey] = m.value;
+    } else {
+      const tailMeta = TAIL_MARKER_BY_NORM.get(m.toNorm)!;
+      missingCanonicalInserts.push({ key: m.toKey, value: m.value, tailIdx: tailMeta.index });
+    }
+  }
+
+  if (missingCanonicalInserts.length === 0) return draft;
+
+  // Insert newly materialized tail keys in canonical position (e.g., Hipoglicemiantes Orales before Enalapril, Losartán)
+  missingCanonicalInserts.sort((a, b) => a.tailIdx - b.tailIdx);
+  const out: Record<string, unknown> = {};
+  let insertCursor = 0;
+
+  for (const [k, v] of Object.entries(draft)) {
+    const tailMeta = TAIL_MARKER_BY_NORM.get(normalizeHeader(k));
+    while (
+      insertCursor < missingCanonicalInserts.length &&
+      tailMeta &&
+      missingCanonicalInserts[insertCursor].tailIdx < tailMeta.index
+    ) {
+      const ins = missingCanonicalInserts[insertCursor++];
+      out[ins.key] = ins.value;
+    }
+    out[k] = v;
+  }
+  while (insertCursor < missingCanonicalInserts.length) {
+    const ins = missingCanonicalInserts[insertCursor++];
+    out[ins.key] = ins.value;
+  }
+  return out;
+}
+
+export function realignTarjeteroRow(rawRow: Record<string, unknown>): Record<string, unknown> {
+  if (!rawRow || typeof rawRow !== 'object') return rawRow;
+  const headers = Object.keys(rawRow);
+  if (headers.length === 0) return rawRow;
+  const shift = detectTarjeteroTailShift(headers, [rawRow]);
+  if (shift) {
+    return relocateDisplacedTailMarkers(realignRowWithTailAnchor(rawRow, headers, shift.anchorOffset));
+  }
+  return relocateDisplacedTailMarkers(rawRow);
+}
+
+export function realignTarjeteroSheetRows<T extends Record<string, unknown>>(rows: T[]): T[] {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  const headers = Object.keys(rows[0] || {});
+  if (!detectTarjeteroHeaders(headers)) return rows;
+  const shift = detectTarjeteroTailShift(headers, rows);
+  return rows.map((row) => {
+    const base = shift ? realignRowWithTailAnchor(row, headers, shift.anchorOffset) : row;
+    return relocateDisplacedTailMarkers(base) as T;
+  });
+}
+
+export function hasDisplacedTarjeteroMarkers(rawRow: Record<string, unknown> | undefined | null): boolean {
+  if (!rawRow || typeof rawRow !== 'object') return false;
+  const headers = Object.keys(rawRow);
+  if (headers.length === 0) return false;
+  if (detectTarjeteroTailShift(headers, [rawRow]) !== null) return true;
+  for (const [key, val] of Object.entries(rawRow)) {
+    if (typeof val !== 'string' || !val.trim()) continue;
+    if (!isRelocatableSourceHeader(key)) continue;
+    const normVal = normalizeHeader(val);
+    const match = TAIL_MARKER_BY_NORM.get(normVal);
+    if (match && normalizeHeader(key) !== normVal) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function extractAllRawFields(rawRow: Record<string, unknown>): Record<string, string | number | null> {
   const out: Record<string, string | number | null> = {};
@@ -458,13 +679,14 @@ export function parseTarjeteroRow(
   rowIndex = 0,
   colMap?: Record<string, string>
 ): ParsedTarjeteroRecord {
-  const norm = buildNormalizedLookup(rawRow);
+  const alignedRow = realignTarjeteroRow(rawRow);
+  const norm = buildNormalizedLookup(alignedRow);
   const dqNotes: string[] = [];
-  const rawFields = extractAllRawFields(rawRow);
+  const rawFields = extractAllRawFields(alignedRow);
 
-  const rawPac = pickCell(rawRow, norm, colMap, 'paciente', ['Paciente']);
-  const rawRut = pickCell(rawRow, norm, colMap, 'rut', ['RUT', 'RUN']);
-  const rawNombre = pickCell(rawRow, norm, colMap, 'nombre', ['Nombre', 'Nombre Completo']);
+  const rawPac = pickCell(alignedRow, norm, colMap, 'paciente', ['Paciente']);
+  const rawRut = pickCell(alignedRow, norm, colMap, 'rut', ['RUT', 'RUN']);
+  const rawNombre = pickCell(alignedRow, norm, colMap, 'nombre', ['Nombre', 'Nombre Completo']);
   const identity = parseChileanPatientField(rawPac, rawRut, rawNombre);
 
   const attentionDate =

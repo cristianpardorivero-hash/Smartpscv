@@ -8,6 +8,7 @@ import {
   RempMatrixResult,
   RempProcedureRecord,
 } from '../shared/rempEngine';
+import { detectTarjeteroHeaders, realignTarjeteroSheetRows } from '../shared/tarjeteroParser';
 
 export const MAX_IMPORT_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_IMPORT_ROWS = 10000;
@@ -262,6 +263,36 @@ export function sanitizeImportHeaderKey(rawHeader: string, index: number): strin
   return trimmed;
 }
 
+function buildUniqueImportHeaders(
+  rawCells: Array<string | number | boolean | null>,
+  targetLength: number
+): string[] {
+  const used = new Set<string>();
+  const out: string[] = [];
+  for (let idx = 0; idx < targetLength; idx++) {
+    const raw = idx < rawCells.length ? String(rawCells[idx] ?? '') : '';
+    let key = sanitizeImportHeaderKey(raw, idx);
+    if (used.has(key)) {
+      key = `${key} (Col ${idx + 1})`;
+    }
+    used.add(key);
+    out.push(key);
+  }
+  return out;
+}
+
+function getTrimmedRowWidth(cells: Array<string | number | boolean | null>): number {
+  let width = 0;
+  for (let i = Math.min(cells.length, MAX_IMPORT_COLUMNS) - 1; i >= 0; i--) {
+    const v = cells[i];
+    if (v !== null && v !== undefined && String(v).trim() !== '') {
+      width = i + 1;
+      break;
+    }
+  }
+  return width;
+}
+
 /**
  * Simple RFC-4180 compliant CSV parser (handles semicolon or comma delimiters used in Chilean Excel exports).
  */
@@ -316,11 +347,16 @@ function parseCsvText(csvText: string): Record<string, string | number | boolean
   const nonEmptyRows = rows.filter((r) => r.some((cell) => cell.trim() !== ''));
   if (nonEmptyRows.length < 2) return [];
 
-  const headers = nonEmptyRows[0]
-    .slice(0, MAX_IMPORT_COLUMNS)
-    .map((h, idx) => sanitizeImportHeaderKey(h, idx));
-  const result: Record<string, string | number | boolean | null>[] = [];
   const limit = Math.min(nonEmptyRows.length, MAX_IMPORT_ROWS + 1);
+  let maxCols = 0;
+  for (let r = 0; r < limit; r++) {
+    maxCols = Math.max(maxCols, getTrimmedRowWidth(nonEmptyRows[r]));
+  }
+  maxCols = Math.min(MAX_IMPORT_COLUMNS, maxCols);
+  if (maxCols === 0) return [];
+
+  const headers = buildUniqueImportHeaders(nonEmptyRows[0], maxCols);
+  const result: Record<string, string | number | boolean | null>[] = [];
   for (let r = 1; r < limit; r++) {
     const obj: Record<string, string | number | boolean | null> = Object.create(null);
     for (let c = 0; c < headers.length; c++) {
@@ -328,7 +364,7 @@ function parseCsvText(csvText: string): Record<string, string | number | boolean
     }
     result.push({ ...obj });
   }
-  return result;
+  return detectTarjeteroHeaders(headers) ? realignTarjeteroSheetRows(result) : result;
 }
 
 export async function parseUploadedSpreadsheet(
@@ -382,21 +418,44 @@ export async function parseUploadedSpreadsheet(
   wb.eachSheet((ws) => {
     const name = ws.name;
     sheetNames.push(name);
-    const rowsOut: Record<string, string | number | boolean | null>[] = [];
-    let headers: string[] = [];
+    let headerCells: Array<string | number | boolean | null> | null = null;
+    const rawDataRows: Array<Array<string | number | boolean | null>> = [];
 
-    ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-      if (rowsOut.length >= MAX_IMPORT_ROWS) {
+    ws.eachRow({ includeEmpty: false }, (row) => {
+      if (rawDataRows.length >= MAX_IMPORT_ROWS) {
         truncated = true;
         return;
       }
       const values = row.values as ExcelJS.CellValue[];
       // ExcelJS row.values is 1-indexed (index 0 is empty)
-      const cells = values.slice(1, MAX_IMPORT_COLUMNS + 1).map(cellValueToPrimitive);
-      if (rowNumber === 1 || headers.length === 0) {
-        headers = cells.map((c, idx) => sanitizeImportHeaderKey(String(c ?? ''), idx));
+      const cells: Array<string | number | boolean | null> = [];
+      const rowLimit = Math.min(values.length, MAX_IMPORT_COLUMNS + 1);
+      for (let colIdx = 1; colIdx < rowLimit; colIdx++) {
+        cells.push(cellValueToPrimitive(values[colIdx]));
+      }
+      if (getTrimmedRowWidth(cells) === 0) return;
+
+      if (headerCells === null) {
+        headerCells = cells;
         return;
       }
+      rawDataRows.push(cells);
+    });
+
+    if (!headerCells || rawDataRows.length === 0) {
+      sheetsData[name] = [];
+      return;
+    }
+
+    let maxCols = getTrimmedRowWidth(headerCells);
+    for (const cells of rawDataRows) {
+      maxCols = Math.max(maxCols, getTrimmedRowWidth(cells));
+    }
+    maxCols = Math.min(MAX_IMPORT_COLUMNS, maxCols);
+
+    const headers = buildUniqueImportHeaders(headerCells, maxCols);
+    const rowsOut: Record<string, string | number | boolean | null>[] = [];
+    for (const cells of rawDataRows) {
       const record: Record<string, string | number | boolean | null> = Object.create(null);
       let hasValue = false;
       for (let i = 0; i < headers.length; i++) {
@@ -407,9 +466,11 @@ export async function parseUploadedSpreadsheet(
       if (hasValue) {
         rowsOut.push({ ...record });
       }
-    });
+    }
 
-    sheetsData[name] = rowsOut;
+    sheetsData[name] = detectTarjeteroHeaders(headers)
+      ? realignTarjeteroSheetRows(rowsOut)
+      : rowsOut;
   });
 
   if (sheetNames.length === 0) {

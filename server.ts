@@ -2318,6 +2318,26 @@ app.post(
   }
 );
 
+const patientCopilotBodySchema = z
+  .object({
+    cutDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    overrides: z
+      .object({
+        deshidratacion_aguda: z.boolean().optional(),
+        sintomas_dano_organo_blanco: z.boolean().optional(),
+        sintomas_catabolicos_dm: z.boolean().optional(),
+        escala_fragilidad_cfs: z.number().min(1).max(9).nullable().optional(),
+        en_dialisis: z.boolean().optional(),
+        embarazo_o_deseo: z.boolean().optional(),
+        potasio_meq_l: z.number().min(1.5).max(10).nullable().optional(),
+      })
+      .optional(),
+  })
+  .optional();
+
 app.post(
   '/api/patients/:id/copilot',
   requirePerm((r) => r.canViewClinicalDetail),
@@ -2328,18 +2348,33 @@ app.post(
     if (!assertPatientAccess(authed, patient, res)) return;
     if (!assertPatientNotProcessingBlocked(patient, res, 'la consulta al Copilot clínico por paciente')) return;
 
+    const parsedBody = patientCopilotBodySchema.safeParse(req.body && Object.keys(req.body).length > 0 ? req.body : undefined);
+    if (!parsedBody.success) {
+      res.status(400).json({ error: 'Parámetros clínicos de evaluación inválidos.' });
+      return;
+    }
+
     try {
+      const cutDate = parsedBody.data?.cutDate || getCurrentChileIsoDate();
       const result = await queryPatientCopilot({
         patientId: patient.id,
         state,
+        cutDate,
+        overrides: parsedBody.data?.overrides,
       });
       repo.appendAudit({
         user: authed.activeUser,
         actionType: 'CONSULTA_COPILOT_PACIENTE',
         entityType: 'Patient',
         entityId: patient.id,
-        newState: { resultSummary: result.resumenClinico.slice(0, 100) },
-        reason: 'Consulta de asistencia clínica al Copilot por paciente basada en guías MINSAL',
+        newState: {
+          modoMotor: result.modoMotor ?? 'deterministico_local',
+          versionMotor: result.evaluacionDeterministica?.versionMotor ?? '3.0.0',
+          alertCount: result.evaluacionDeterministica?.alertas.length ?? 0,
+          criticas: result.evaluacionDeterministica?.conteoPorSeveridad.CRITICA ?? 0,
+          cutDate,
+        },
+        reason: 'Evaluación determinística local (0 tokens) por paciente — Motor MINSAL / HEARTS 2.0 / CRM / GES 2026',
         ...authed.reqMeta,
       });
       res.json({ result });
@@ -4501,23 +4536,7 @@ app.post(
 
     const policy = state.privacyPolicy;
 
-    if (!policy.allowExternalAi) {
-      repo.appendAudit({
-        user: authed.activeUser,
-        actionType: 'BLOQUEO_POLITICA_IA_EXTERNA',
-        entityType: 'Copilot',
-        entityId: 'external-ai-disabled',
-        reason: 'Consulta bloqueada: transferencia a IA externa deshabilitada por Gobernanza de Privacidad (Ley 21.719)',
-        ...authed.reqMeta,
-      });
-      res.status(403).json({
-        error:
-          'PSCV Copilot está deshabilitado por política institucional de privacidad y transferencia internacional (Ley 21.719). Un administrador puede habilitarlo en Administración > Privacidad, ARCOP y Brechas.',
-      });
-      return;
-    }
-
-    // P1: DLP check on free-text user question before sending externally or storing in audit
+    // P1: DLP check on free-text user question before storing in audit (always enforced)
     const dlpScan = scanAndSanitizeForDlp(
       parsed.data.question,
       state.patients.map((p) => p.fullName)
@@ -4531,7 +4550,7 @@ app.post(
         entityType: 'Copilot',
         entityId: 'dlp-shield',
         newState: { detectedTypes, findingsCount: dlpScan.findings.length },
-        reason: `Filtro DLP bloqueó envío a IA externa por detección de: ${detectedTypes.join(', ')}`,
+        reason: `Filtro DLP bloqueó consulta por detección de: ${detectedTypes.join(', ')}`,
         ...authed.reqMeta,
       });
       res.status(422).json({
@@ -4552,18 +4571,32 @@ app.post(
         state,
         institutionId: copilotScope.institutionId,
         sectorId: copilotScope.sectorId,
-        cutDate: parsed.data.cutDate || state.defaultCutDate,
+        cutDate: parsed.data.cutDate || getCurrentChileIsoDate(),
+        allowExternalAi: policy.allowExternalAi,
+        preferLocalDeterministic: true,
       });
       const detectedTypes = Array.from(new Set(dlpScan.findings.map((f) => f.label)));
       repo.appendAudit({
         user: authed.activeUser,
         actionType: 'CONSULTA_COPILOT_IA',
         entityType: 'Copilot',
-        entityId: 'gemini-4-hydrogen',
+        entityId:
+          result.modoMotor === 'deterministico_local'
+            ? `motor-deterministico-v${result.versionMotor ?? '3.0.0'}`
+            : 'gemini-4-hydrogen',
         newState: dlpScan.hasFindings
-          ? { dlpMode: 'REDACTAR', redactedCount: dlpScan.findings.length, detectedTypes }
-          : { dlpMode: policy.dlpMode, cleanPrompt: true },
-        reason: `Consulta agregada anonimizada (${sanitizedQuestion.slice(0, 80)})`,
+          ? {
+              modoMotor: result.modoMotor ?? 'deterministico_local',
+              dlpMode: 'REDACTAR',
+              redactedCount: dlpScan.findings.length,
+              detectedTypes,
+            }
+          : {
+              modoMotor: result.modoMotor ?? 'deterministico_local',
+              dlpMode: policy.dlpMode,
+              cleanPrompt: true,
+            },
+        reason: `Consulta agregada determinística local (${sanitizedQuestion.slice(0, 80)})`,
         ...authed.reqMeta,
       });
       res.json({

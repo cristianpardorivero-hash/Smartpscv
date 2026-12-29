@@ -48,6 +48,7 @@ import {
   parseTarjeteroRow,
   PIE_DIABETICO_CANONICAL_HEADERS,
   PODOLOGIA_CANONICAL_HEADERS,
+  realignTarjeteroSheetRows,
   TARJETERO_CANONICAL_HEADERS,
 } from '../../shared/tarjeteroParser';
 import { DataQualityIssue, ImportJob, Patient, RoleDefinition } from '../../shared/types';
@@ -334,12 +335,14 @@ export function ImportsQualityView({
     sheetName: string,
     explicitKind?: ImportKind
   ) => {
-    const json = dataBySheet[sheetName] || [];
+    const rawJson = dataBySheet[sheetName] || [];
+    const initialHeaders = rawJson.length > 0 ? Object.keys(rawJson[0]) : [];
+    const isTarjetero = detectTarjeteroHeaders(initialHeaders);
+    const json = isTarjetero ? realignTarjeteroSheetRows(rawJson) : rawJson;
     setRawRows(json);
     const headers = json.length > 0 ? Object.keys(json[0]) : [];
     setRawHeaders(headers);
 
-    const isTarjetero = detectTarjeteroHeaders(headers);
     const isPie = !isTarjetero && detectPieDiabeticoHeaders(headers);
     const isPodologia = !isTarjetero && !isPie && detectPodologiaHeaders(headers);
     const isEnfermeria = !isTarjetero && !isPie && !isPodologia && detectEnfermeriaHeaders(headers);

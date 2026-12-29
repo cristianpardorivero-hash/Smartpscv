@@ -213,6 +213,11 @@ export function executeNominalImport({
     const { keptFields, omittedSensitiveColumns } = filterMinimizedRawFields(rawFields, minimizeSensitive);
     omittedSensitiveColumns.forEach((c) => omittedSensitiveColsSet.add(c));
     patient.capturedColumns = patient.capturedColumns || {};
+    for (const [existingCol, meta] of Object.entries(patient.capturedColumns)) {
+      if (meta?.sourceFile === sourceFile && !(existingCol in keptFields)) {
+        delete patient.capturedColumns[existingCol];
+      }
+    }
     for (const [col, val] of Object.entries(keptFields)) {
       patient.capturedColumns[col] = {
         value: val,
@@ -583,13 +588,13 @@ export function executeNominalImport({
       }${rec.nutritionalStatus ? ` · Est. Nutricional: ${rec.nutritionalStatus}` : ''}${
         rec.hypoglycemiaWarning ? ` · Hipoglicemia: ${rec.hypoglycemiaWarning}` : ''
       }`;
-      const dupEnc = patient.encounters.some(
+      const existingEnc = patient.encounters.find(
         (e) =>
           e.encounterDate === rec.attentionDate &&
           normalizeHeader(e.professionalName) === normalizeHeader(rec.professionalName) &&
           e.summary === encSummary
       );
-      if (!dupEnc) {
+      if (!existingEnc) {
         patient.encounters.unshift({
           id: `enc-${crypto.randomUUID().slice(0, 8)}`,
           encounterDate: rec.attentionDate,
@@ -602,6 +607,8 @@ export function executeNominalImport({
           importJobId: jobId,
           rawPayload: rec.rawFields,
         });
+      } else if (existingEnc.sourceSystem === `Tarjetero (${filename})`) {
+        existingEnc.rawPayload = rec.rawFields;
       }
 
       mergeCapturedColumns(

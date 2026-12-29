@@ -1,0 +1,1479 @@
+{
+  "metadata": {
+    "nombre": "Motor de Reglas Clínicas Determinístico PSCV · HEARTS 2.0 · CRM · GES (Chile 2026)",
+    "version": "3.0.0",
+    "fecha_generacion": "2026-12-29",
+    "entorno_destino": "PSCV Intelligence PRO (evaluación local sin LLM / cero tokens)",
+    "jurisdiccion": "Chile (MINSAL / Servicio de Salud Maule / Hospital de Curepto)",
+    "aviso_clinico": "Herramienta determinística de apoyo a la decisión clínica (CDS) basada en reglas explícitas vigentes a diciembre 2026. No constituye inteligencia artificial generativa, no emite diagnósticos definitivos y no reemplaza el juicio clínico del profesional tratante ni las evaluaciones individuales por fragilidad, embarazo o comorbilidades complejas.",
+    "privacidad": "Sin datos personales identificables (PII). Opera exclusivamente sobre variables clínicas estructuradas en memoria local.",
+    "cambios_v3_respecto_a_v2": [
+      "Integración del Oficio CP N°23429 / 2026 (11 dic 2026, correo institucional) — Protocolo de atención para personas con condiciones Cardio-Reno-Metabólicas (CRM) incluyendo Hospital Digital, basado en HEARTS 2.0.",
+      "Adopción de Vía Clínica HTA HEARTS 2.0 (nov 2026, Ord. CP N°30851/2026): protocolo de 6 pasos (suma Espironolactona 25 mg en Paso 5 y derivación a Hospital Digital en Paso 6), HTA severa asintomática manejada en APS (evitando Urgencia), regla de suspensión temporal de ARA-II e iSGLT-2 ante deshidratación, y categoría RCV Muy Alto (LDL <55 mg/dL).",
+      "Actualización de Vía Clínica DM2 Chile (23 ene 2026): algoritmo farmacológico estratificado por VFGe (iSGLT2, iDPP-4 con ajuste <50, insulina basal máx 0,5 UI/kg/día, derivación a Unidad de Diabetes <20), metas HbA1c diferenciadas por edad/fragilidad (<45, 45–79, ≥80/frágil, cuidados de fin de vida), y criterio de Urgencia por Potasio ≥6 mEq/L.",
+      "Incorporación del Memo N°1079 Hospital de Curepto (03 dic 2026) / Ord. C51 N°2191 MINSAL / Ord. ORSS N°98 SS Maule: retiro programado de Glibenclamida 5 mg (no iniciar nuevos tratamientos, plazo máximo de transición: 30 de junio de 2027).",
+      "Alerta logística local (correo 23 dic 2026): quiebre CENABAST de Vildagliptina 50 mg (stock local aprox. 3 semanas a dic 2026, incierto enero 2027).",
+      "Actualización GES 2026: Decreto 29 (16 ene 2026) incorpora GES N°90 (cesación del consumo de tabaco en personas ≥25 años) y Oficio N°5620 SS Maule (17 dic 2026) estandariza derivación en SISMAULE para estudio pre-trasplante renal (GES 1)."
+    ],
+    "fuentes_normativas": [
+      {
+        "id": "OFICIO_23429_CRM_2026",
+        "titulo": "OFICIO CP N°23429 / 2026 — Protocolo de atención para personas con condiciones Cardio-Reno-Metabólicas (incluye Hospital Digital, basado en HEARTS 2.0)",
+        "emisor": "MINSAL Chile (Subsecretaría de Salud Pública / Redes Asistenciales)",
+        "fecha": "2026-12-11",
+        "origen": "Correo institucional del usuario (RV: Protocolo de manejo de enfermedades cardio-reno-metabólico)",
+        "uso": "Metas CRM, criterios de derivación y exclusión para células de Diabetología, Nefrología y Geriatría de Hospital Digital, flujo APS-HD-Nivel Secundario."
+      },
+      {
+        "id": "VIA_HTA_HEARTS_2_0_2026",
+        "titulo": "Vía Clínica de Hipertensión Arterial 2.0 — Manejo Cardio-Reno-Metabólico (CRM) integrado para APS",
+        "emisor": "MINSAL Chile (adoptada con Ord. CP N°30851 / 2026)",
+        "fecha": "2026-11",
+        "url": "https://www.sochob.cl/web1/wp-content/uploads/2026/12/FINAL_11-2026_Via-Clinica-HEARTS-2.0-de-Hipertension-Arterial-Para-personal-de-salud-1-1-1.pdf",
+        "uso": "Criterios diagnósticos HTA, protocolo farmacológico de 6 pasos, metas LDL (<100 / <70 / <55), manejo HTA severa asintomática, vacunación antineumocócica, sal rica en K+ (excepto ERC 4–5), intervalos de control."
+      },
+      {
+        "id": "ORD_30851_2026",
+        "titulo": "Oficio CP N°30851 / 2026 — Adopción y aplicación inmediata de Vía Clínica HTA HEARTS 2.0",
+        "emisor": "MINSAL Chile",
+        "fecha": "2026-12-14",
+        "url": "https://www.sochob.cl/web1/wp-content/uploads/2026/12/Ord.-30851.2026_1794424169397_OFI.pdf",
+        "uso": "Instruye implementación inmediata a Directores de Servicios de Salud y encargados SCV."
+      },
+      {
+        "id": "VIA_DM2_CHILE_2026",
+        "titulo": "Vía Clínica Diabetes Mellitus tipo 2 para la Atención Primaria de Salud (Chile)",
+        "emisor": "MINSAL Chile / OPS-OMS",
+        "fecha": "2026-01-23",
+        "url": "https://www.paho.org/sites/default/files/2026/02/clinica-diabetes-mellitus-tipo-2-chile.pdf",
+        "uso": "Tamizaje, diagnóstico, algoritmo farmacológico según comorbilidad CRM y VFGe, criterios de derivación a Urgencia (incl. K+ ≥6 mEq/L) y periodicidad de controles."
+      },
+      {
+        "id": "MEMO_1079_GLIBENCLAMIDA_2026",
+        "titulo": "Memorandum N°1079 — Implementación de retiro programado de Glibenclamida 5 mg en DM2 (cita Ord. C51 N°2191/2025 y ORSS N°98/2026)",
+        "emisor": "Hospital de Curepto / MINSAL / Servicio de Salud Maule",
+        "fecha": "2026-12-03",
+        "origen": "Correo institucional del usuario (RV: MEMO N°1079,RETIRO GLIBENCLAMIDA)",
+        "uso": "No iniciar ni adquirir glibenclamida; transición progresiva hacia iSGLT2 / iDPP-4 (manteniendo metformina 1ª línea). Plazo máximo de cambio: 30 de junio de 2027."
+      },
+      {
+        "id": "OFICIO_5620_TX_RENAL_2026",
+        "titulo": "Oficio N°5620 — Complementa instrucción derivación de pacientes candidatos a estudio de trasplante renal (GES 1)",
+        "emisor": "Servicio de Salud Maule",
+        "fecha": "2026-12-17",
+        "origen": "Correo institucional del usuario",
+        "uso": "Parametrización exacta en SISMAULE para derivar pacientes en diálisis (HD/PD) a Hospital Regional de Talca (Agenda 246)."
+      },
+      {
+        "id": "DECRETO_29_GES_90_2026",
+        "titulo": "Decreto 29 / 2026 — Incorpora GES N°90: Cesación del consumo de tabaco en personas ≥25 años",
+        "emisor": "MINSAL Chile (BCN Ley Chile)",
+        "fecha": "2026-01-16",
+        "url": "https://www.bcn.cl/leychile/navegar?idNorma=1220430",
+        "uso": "Actualización de garantía explícita GES aplicable a usuarios fumadores ≥25 años."
+      },
+      {
+        "id": "ALERTA_VILDAGLIPTINA_2026",
+        "titulo": "Quiebre Vildagliptina 50 mg (CENABAST / Unidad Central de Distribución SS Maule)",
+        "emisor": "Servicio de Salud Maule / Farmacia Hospital de Curepto",
+        "fecha": "2026-12-23",
+        "origen": "Correo institucional del usuario (RV: Quiebre Vildagliptina 50mg)",
+        "uso": "Alerta operativa local: stock aprox. 3 semanas en Hospital de Curepto al 23/12/2026, incierto en enero 2027."
+      },
+      {
+        "id": "OT_PSCV_2017_REF_COMP",
+        "titulo": "Orientación Técnica PSCV 2017 y OT Pie Diabético 2013 (referencia complementaria no derogada)",
+        "emisor": "MINSAL Chile",
+        "origen": "Google Drive del usuario",
+        "uso": "Estratificación de pie diabético (categorías 0–3 IWGDF/MINSAL), criterio de abandono >12 meses sin control."
+      }
+    ]
+  },
+  "schema_entrada_paciente": {
+    "descripcion": "Mapeo de 56 columnas existentes de PSCV Intelligence PRO (pie_all_headers.json) más campos recomendados 2026 para evaluar HEARTS 2.0, DM2, ERC y seguridad.",
+    "campos": [
+      {
+        "key": "sexo",
+        "columna_app": "Sexo",
+        "tipo": "enum",
+        "valores": [
+          "M",
+          "F",
+          "Masculino",
+          "Femenino"
+        ]
+      },
+      {
+        "key": "edad",
+        "columna_app": "Edad Expresada en Años",
+        "tipo": "number",
+        "unidad": "años"
+      },
+      {
+        "key": "cie10_1",
+        "columna_app": "Diagnostico 1 (CIE10)",
+        "tipo": "string"
+      },
+      {
+        "key": "cie10_2",
+        "columna_app": "Diagnostico 2 (CIE10)",
+        "tipo": "string"
+      },
+      {
+        "key": "cie10_3",
+        "columna_app": "Diagnostico 3 (CIE10)",
+        "tipo": "string"
+      },
+      {
+        "key": "rcv_actual",
+        "columna_app": "Estratificación Riesgo Actual",
+        "tipo": "enum",
+        "valores": [
+          "BAJO",
+          "MODERADO",
+          "ALTO",
+          "MUY_ALTO"
+        ]
+      },
+      {
+        "key": "hba1c",
+        "columna_app": "Resultado-Hemoglobina-Glicosilada",
+        "tipo": "number",
+        "unidad": "%"
+      },
+      {
+        "key": "col_total",
+        "columna_app": "Colesterol-Total",
+        "tipo": "number",
+        "unidad": "mg/dL"
+      },
+      {
+        "key": "peso_kg",
+        "columna_app": "Peso (kg)",
+        "tipo": "number",
+        "unidad": "kg"
+      },
+      {
+        "key": "talla_cm",
+        "columna_app": "Talla (cm)",
+        "tipo": "number",
+        "unidad": "cm"
+      },
+      {
+        "key": "pas",
+        "columna_app": "Presión Arterial Sistólica",
+        "tipo": "number",
+        "unidad": "mmHg"
+      },
+      {
+        "key": "pad",
+        "columna_app": "Presión Arterial Diastólica",
+        "tipo": "number",
+        "unidad": "mmHg"
+      },
+      {
+        "key": "imc",
+        "columna_app": "IMC",
+        "tipo": "number",
+        "unidad": "kg/m2"
+      },
+      {
+        "key": "hdl",
+        "columna_app": "Colesterol HDL (mg/dl)",
+        "tipo": "number",
+        "unidad": "mg/dL"
+      },
+      {
+        "key": "ldl",
+        "columna_app": "Colesterol LDL (mg/dl)",
+        "tipo": "number",
+        "unidad": "mg/dL"
+      },
+      {
+        "key": "cc_cm",
+        "columna_app": "Circunferencia de Cintura (cms)",
+        "tipo": "number",
+        "unidad": "cm"
+      },
+      {
+        "key": "trigliceridos",
+        "columna_app": "Triglicéridos mg/dL",
+        "tipo": "number",
+        "unidad": "mg/dL"
+      },
+      {
+        "key": "glicemia",
+        "columna_app": "Glicemia mg/dL",
+        "tipo": "number",
+        "unidad": "mg/dL"
+      },
+      {
+        "key": "creatinina",
+        "columna_app": "Creatinina",
+        "tipo": "number",
+        "unidad": "mg/dL"
+      },
+      {
+        "key": "albumina",
+        "columna_app": "Albúmina",
+        "tipo": "number",
+        "unidad": "mg/L"
+      },
+      {
+        "key": "vfg",
+        "columna_app": "Velocidad de Filtración Glomerular (VFG)",
+        "tipo": "number",
+        "unidad": "mL/min/1.73m2"
+      },
+      {
+        "key": "rac",
+        "columna_app": "Razón Albúmina Creatinina (RAC)",
+        "tipo": "number",
+        "unidad": "mg/g"
+      },
+      {
+        "key": "fecha_ultimo_ecg",
+        "columna_app": "Fecha Último Electrocardiograma",
+        "tipo": "date_iso"
+      },
+      {
+        "key": "fecha_ultimo_rac",
+        "columna_app": "Fecha Último RAC",
+        "tipo": "date_iso"
+      },
+      {
+        "key": "riesgo_cv",
+        "columna_app": "Riesgo Cardiovascular",
+        "tipo": "enum",
+        "valores": [
+          "BAJO",
+          "MODERADO",
+          "ALTO",
+          "MUY_ALTO"
+        ]
+      },
+      {
+        "key": "pauta_erc",
+        "columna_app": "Pauta de detección de Enfermedad Renal Crónica",
+        "tipo": "boolean_or_string"
+      },
+      {
+        "key": "protocolo_hearts",
+        "columna_app": "Usando Protocolo Hearts.",
+        "tipo": "boolean_or_string"
+      },
+      {
+        "key": "hipoglicemias_3_anio",
+        "columna_app": "Hipoglicemia (3 Episodios en 1 año)",
+        "tipo": "boolean"
+      },
+      {
+        "key": "vigencia_fondo_ojo",
+        "columna_app": "Vigencia Fondo de Ojo",
+        "tipo": "date_or_boolean"
+      },
+      {
+        "key": "hipoglicemiantes_orales",
+        "columna_app": "Hipoglicemiantes Orales",
+        "tipo": "string"
+      },
+      {
+        "key": "ieca_ara2",
+        "columna_app": "Enalapril, Losartán",
+        "tipo": "string"
+      },
+      {
+        "key": "insulina",
+        "columna_app": "Insulina",
+        "tipo": "boolean_or_string"
+      },
+      {
+        "key": "estatina",
+        "columna_app": "Estatina",
+        "tipo": "boolean_or_string"
+      },
+      {
+        "key": "aas",
+        "columna_app": "Ácido Acetilsalicílico",
+        "tipo": "boolean_or_string"
+      },
+      {
+        "key": "otros_antihipertensivos",
+        "columna_app": "Otros Antihipertensivos",
+        "tipo": "string"
+      },
+      {
+        "key": "sedentarismo",
+        "columna_app": "Sedentarismo",
+        "tipo": "boolean"
+      },
+      {
+        "key": "tabaquismo",
+        "columna_app": "Tabaquismo",
+        "tipo": "boolean"
+      },
+      {
+        "key": "dislipidemia",
+        "columna_app": "Dislipidemia",
+        "tipo": "boolean"
+      },
+      {
+        "key": "obesidad",
+        "columna_app": "Obesidad",
+        "tipo": "boolean"
+      },
+      {
+        "key": "hta",
+        "columna_app": "Hipertensión",
+        "tipo": "boolean"
+      },
+      {
+        "key": "dm",
+        "columna_app": "Diabetes",
+        "tipo": "boolean"
+      },
+      {
+        "key": "retinopatia",
+        "columna_app": "Retinopatía Diabética",
+        "tipo": "boolean"
+      },
+      {
+        "key": "iam_previo",
+        "columna_app": "Antecedentes de Infarto (IAM)",
+        "tipo": "boolean"
+      },
+      {
+        "key": "ulcera_activa_pie",
+        "columna_app": "Ulcera Activa Pie Diabético",
+        "tipo": "boolean"
+      },
+      {
+        "key": "nefropatia",
+        "columna_app": "Nefropatía",
+        "tipo": "boolean"
+      },
+      {
+        "key": "eap_pulsos",
+        "columna_app": "Enfermedad Arterial Periférica (pulsos)",
+        "tipo": "boolean"
+      },
+      {
+        "key": "amputado_pie",
+        "columna_app": "Paciente Amputado Pie Diabético",
+        "tipo": "boolean"
+      },
+      {
+        "key": "neuropatia_sensitiva",
+        "columna_app": "Neuropatía Diabética Sensitiva",
+        "tipo": "boolean"
+      },
+      {
+        "key": "insuficiencia_cardiaca",
+        "columna_app": "Insuficiencia Cardíaca",
+        "tipo": "boolean"
+      },
+      {
+        "key": "ecv_aterosclerotica",
+        "columna_app": "Antec. Enf. CardioVascular Aterosclerótica",
+        "tipo": "boolean"
+      },
+      {
+        "key": "acv_isquemico",
+        "columna_app": "Accidente Cerebro Vascular Isquémico",
+        "tipo": "boolean"
+      },
+      {
+        "key": "acv_hemorragico",
+        "columna_app": "Accidente Cerebro Vascular Hemorragico",
+        "tipo": "boolean"
+      },
+      {
+        "key": "historia_ulcera_o_amputacion",
+        "columna_app": "¿Historia de Úlcera o Amputación?",
+        "tipo": "boolean"
+      },
+      {
+        "key": "sensibilidad_protectora_alterada",
+        "columna_app": "Sensibilidad Protectora",
+        "tipo": "boolean_or_enum"
+      },
+      {
+        "key": "deformidad_pie",
+        "columna_app": "Deformidad",
+        "tipo": "boolean"
+      },
+      {
+        "key": "ausencia_pulsos",
+        "columna_app": "Ausencia de Pulsos",
+        "tipo": "boolean"
+      }
+    ],
+    "campos_recomendados_2026": [
+      {
+        "key": "potasio_meq_l",
+        "tipo": "number",
+        "unidad": "mEq/L",
+        "descripcion": "Potasio plasmático (obligatorio antes/durante Espironolactona; ≥6 mEq/L es urgencia hospitalaria)."
+      },
+      {
+        "key": "deshidratacion_aguda",
+        "tipo": "boolean",
+        "descripcion": "Suspender temporalmente ARA-II e iSGLT-2 ante cuadro agudo con deshidratación."
+      },
+      {
+        "key": "sintomas_dano_organo_blanco",
+        "tipo": "boolean",
+        "descripcion": "Distingue HTA severa asintomática (manejo APS HEARTS 2.0) de Emergencia Hipertensiva (UEH)."
+      },
+      {
+        "key": "sintomas_catabolicos_dm",
+        "tipo": "boolean",
+        "descripcion": "Poliuria, polidipsia o baja de peso significativa (criterio de inicio de insulina basal junto a HbA1c >10%)."
+      },
+      {
+        "key": "isglt2",
+        "tipo": "boolean",
+        "descripcion": "Indica si usa inhibidor SGLT2 (ej. empagliflozina/dapagliflozina 10 mg/día)."
+      },
+      {
+        "key": "idpp4",
+        "tipo": "boolean",
+        "descripcion": "Indica si usa inhibidor DPP-4 (ej. vildagliptina 50 mg; alerta quiebre local dic 2026)."
+      },
+      {
+        "key": "espironolactona",
+        "tipo": "boolean",
+        "descripcion": "Paso 5 HEARTS 2.0 (25 mg/día)."
+      },
+      {
+        "key": "paso_hearts_actual",
+        "tipo": "number",
+        "descripcion": "Entero 1..6 según Vía Clínica HTA HEARTS 2.0 (nov 2026)."
+      },
+      {
+        "key": "escala_fragilidad_cfs",
+        "tipo": "number",
+        "descripcion": "Escala Clínica de Fragilidad (CFS v2.0, 1..9). ≥5 en ≥70 años con polifarmacia/multimorbilidad gatilla Geriatría HD."
+      },
+      {
+        "key": "num_farmacos",
+        "tipo": "number",
+        "descripcion": "Número de fármacos crónicos (polifarmacia ≥9)."
+      },
+      {
+        "key": "num_patologias_cronicas",
+        "tipo": "number",
+        "descripcion": "Multimorbilidad ≥5 patologías crónicas."
+      },
+      {
+        "key": "hipoglicemias_2_anio",
+        "tipo": "boolean",
+        "descripcion": "≥2 eventos <70 mg/dL en 1 año (criterio HD Diabetología según Oficio 23429/2026)."
+      },
+      {
+        "key": "en_dialisis",
+        "tipo": "boolean",
+        "descripcion": "Paciente en HD o PD (para flujo Oficio N°5620 trasplante renal GES 1)."
+      },
+      {
+        "key": "embarazo_o_deseo",
+        "tipo": "boolean",
+        "descripcion": "Contraindicación absoluta de protocolo HEARTS 2.0 estándar."
+      },
+      {
+        "key": "fecha_ultimo_control",
+        "tipo": "date_iso",
+        "descripcion": "Detecta abandono >12 meses o retraso según intervalo RCV."
+      },
+      {
+        "key": "rac_confirmada_3_meses",
+        "tipo": "boolean",
+        "descripcion": "Confirma persistencia ≥3 meses de RAC ≥30 mg/g o VFGe <60."
+      }
+    ]
+  },
+  "operadores_logicos_soportados": [
+    "==",
+    "!=",
+    ">",
+    ">=",
+    "<",
+    "<=",
+    "in",
+    "not_in",
+    "contains",
+    "is_missing",
+    "months_since_gt",
+    "all_true",
+    "any_true"
+  ],
+  "estratificacion_rcv_crm_2026": {
+    "criterios_alto_o_muy_alto_automatico": [
+      "ECV establecida (coronaria, cerebrovascular, arterial periférica).",
+      "Diabetes mellitus tipo 2 (DM2).",
+      "Enfermedad renal crónica (VFGe <60 mL/min/1,73m² y/o RAC ≥30 mg/g persistentes >3 meses).",
+      "Puntaje según Consenso Chileno / Dislipidemia severa (LDL >190 mg/dL)."
+    ],
+    "metas_ldl_hearts_2_0": {
+      "BAJO": {
+        "max_mg_dl": 100,
+        "etiqueta": "<100 mg/dL (HEARTS 2.0 nov 2026)"
+      },
+      "MODERADO": {
+        "max_mg_dl": 100,
+        "etiqueta": "<100 mg/dL (HEARTS 2.0 nov 2026)"
+      },
+      "ALTO": {
+        "max_mg_dl": 70,
+        "etiqueta": "<70 mg/dL"
+      },
+      "MUY_ALTO": {
+        "max_mg_dl": 55,
+        "etiqueta": "<55 mg/dL (HEARTS 2.0 nov 2026)"
+      }
+    }
+  },
+  "metas_terapeuticas_crm_2026": {
+    "presion_arterial": {
+      "rcv_bajo_o_moderado": {
+        "pas_max": 139,
+        "pad_max": 89,
+        "etiqueta": "<140/90 mmHg"
+      },
+      "rcv_alto_o_muy_alto_o_erc": {
+        "pas_max": 129,
+        "pad_max": 79,
+        "etiqueta": "<130/80 mmHg"
+      },
+      "80_anios_o_mas_o_fragilidad": {
+        "etiqueta": "Meta individualizada: cifra más baja tolerada evitando hipotensión ortostática, caídas o deterioro renal (Oficio 23429/2026)."
+      }
+    },
+    "diabetes_hba1c_oficio_23429_2026": {
+      "menor_45_corta_evolucion_sin_ecv": {
+        "rango": "6,0% – 7,0%",
+        "hba1c_max": 7.0
+      },
+      "45_a_79_anios": {
+        "etiqueta": "<7,0%",
+        "hba1c_max": 6.9
+      },
+      "80_o_mas_o_fragil_o_hipoglicemia_severa": {
+        "rango": "7,0% – 8,0%",
+        "hba1c_max": 8.0,
+        "nota": "Individualizar según perfil clínico y funcional."
+      },
+      "compromiso_funcional_cognitivo_severo_o_fin_de_vida": {
+        "etiqueta": "HbA1c >8,0% aceptable; priorizar evitar hipoglicemias y glicemias persistentemente >200 mg/dL."
+      }
+    },
+    "imc_sindrome_crm": {
+      "adultos": "18,5 – 24,9 kg/m²",
+      "personas_mayores": "23,1 – 27,9 kg/m²"
+    },
+    "glicemia_ayunas_ideal": "<100 mg/dL",
+    "rac_ideal": "<30 mg/g"
+  },
+  "via_clinica_hta_hearts_2_0_2026": {
+    "criterios_diagnosticos_18_mas": {
+      "nota": "PA final = promedio de 2 tomas en días distintos con dispositivo automático validado.",
+      "rcv_bajo_o_moderado": "≥140/90 mmHg",
+      "rcv_alto_o_muy_alto": "≥130/80 mmHg",
+      "toma_unica_todas_personas": "≥180/110 mmHg"
+    },
+    "hta_severa_asintomatica": "PAS ≥180 y/o PAD ≥110 mmHg SIN signos/síntomas de daño agudo de órgano blanco: aplicar protocolo HEARTS 2.0 en APS, evitando derivar a Servicios de Urgencia (consultar Vía Clínica HTA Severa y Emergencia Hipertensiva).",
+    "pasos_farmacologicos_una_toma_diaria": [
+      {
+        "paso": 1,
+        "esquema": "Losartán 50 mg/día + Amlodipino 5 mg/día"
+      },
+      {
+        "paso": 2,
+        "esquema": "Losartán 100 mg/día + Amlodipino 10 mg/día"
+      },
+      {
+        "paso": 3,
+        "esquema": "Losartán 100 mg/día + Amlodipino 10 mg/día + Hidroclorotiazida 25 mg/día"
+      },
+      {
+        "paso": 4,
+        "esquema": "Losartán 100 mg/día + Amlodipino 10 mg/día + Hidroclorotiazida 50 mg/día"
+      },
+      {
+        "paso": 5,
+        "esquema": "Losartán 100 mg/día + Amlodipino 10 mg/día + Hidroclorotiazida 50 mg/día + Espironolactona 25 mg/día",
+        "requisito_seguridad": "Solicitar creatininemia y potasio antes de iniciar y en cada atención."
+      },
+      {
+        "paso": 6,
+        "esquema": "Control en 2 semanas con exámenes; si no alcanza meta, derivar a siguiente nivel vía Teleinterconsulta Hospital Digital (Célula Nefrología)."
+      }
+    ],
+    "contraindicaciones_protocolo": [
+      ">80 años",
+      "Frágiles",
+      "Insuficiencia hepática grave",
+      "Deseo o embarazo",
+      "RAMs o alergias",
+      "Proceso de fin de vida"
+    ],
+    "reglas_seguridad_crm": [
+      "No combinar IECA + ARA-II simultáneamente (doble bloqueo SRAA).",
+      "Suspender temporalmente ARA-II e iSGLT-2 ante cuadro de deshidratación; reiniciar al resolver el cuadro agudo.",
+      "No suspender el tratamiento al alcanzar metas terapéuticas.",
+      "Sal baja en sodio / rica en potasio (75% Na+ / 25% K+), EXCEPTO en ERC etapa 4 o 5."
+    ],
+    "tratamiento_complementario_alto_muy_alto": {
+      "ecv": "Atorvastatina 80 mg/día + iSGLT-2 10 mg/día (según criterios GES) + AAS 100 mg/día",
+      "dm2_y_o_erc": "Atorvastatina 20–40 mg/día + iSGLT-2 10 mg/día (según criterios GES)",
+      "otros_alto_muy_alto": "Atorvastatina 20 mg/día"
+    },
+    "continuidad_y_controles": {
+      "intensificacion_hta": "Cada 30 días máximo (idealmente cada 15 días) hasta compensar.",
+      "bajo": {
+        "intervalo_control": "6 a 12 meses",
+        "labs_ecg": "Inicio y anualmente"
+      },
+      "moderado": {
+        "intervalo_control": "4 a 6 meses",
+        "labs_ecg": "Inicio y anualmente"
+      },
+      "alto_o_muy_alto": {
+        "intervalo_control": "3 meses",
+        "labs_ecg": "Inicio y semestralmente"
+      },
+      "dispensacion_sugerida": "Hasta por 3 meses",
+      "vacunacion": "Influenza y COVID anual; Antineumocócica solo >65 años en Bajo/Moderado, y a cualquier edad en personas con ECV, DM2 o ERC (Alto/Muy Alto)."
+    }
+  },
+  "via_clinica_dm2_chile_2026": {
+    "tamizaje": "Anual en >40 años y en 18–40 años con ≥1 FR; cada 3 años en 20–40 años sin FR. NO solicitar Insulinemia ni HOMA.",
+    "diagnostico": "Glicemia ayuno ≥126 mg/dL o HbA1c ≥6,5% (PTGO si lab no certificado NGSP), o azar ≥200 mg/dL con síntomas.",
+    "exclusiones_via_aps": [
+      "<18 años",
+      "Enfermedad hepática avanzada",
+      "Diabetes gestacional",
+      "Embarazadas",
+      "DM1"
+    ],
+    "algoritmo_farmacologico": {
+      "sin_comorbilidad_crm_hba1c_lt_10": [
+        "Paso 1: Metformina + Atorvastatina 20–40 mg",
+        "Paso 2: + iDPP-4 (Vildagliptina 50 mg c/12 h; si VFGe <50 reducir a 50 mg/día)",
+        "Paso 3: + Insulina Basal (máx. 0,5 UI/kg/día)"
+      ],
+      "con_comorbilidad_crm_segun_vfge": {
+        "vfge_gte_60": "Metformina + iSGLT-2 → + iDPP-4 → + Insulina Basal (+ AAS 100 + ATV 40–80 + ARA-II si IAM/IC estadio C)",
+        "vfge_45_59": "Metformina + iSGLT-2 (+ ATV 40–80 + ARA-II)",
+        "vfge_30_44": "Metformina ½ dosis + iSGLT-2 (+ iDPP-4)",
+        "vfge_20_29": "iSGLT-2 + iDPP-4",
+        "vfge_lt_20": "Derivación a Unidad de Diabetes Hospitalaria"
+      },
+      "sintomatica_baja_peso_o_hba1c_gt_10": "Insulina Basal (máx. 0,5 UI/kg/día) + Metformina (+ ATV 40 mg)"
+    },
+    "retiro_glibenclamida_curepto_2026": {
+      "normativa": "Memo N°1079 Hospital de Curepto (03 dic 2026) / Ord. C51 N°2191 MINSAL / Ord. ORSS N°98 SS Maule",
+      "instruccion": "No adquirir ni iniciar nuevos tratamientos con Glibenclamida 5 mg. Transición programada hacia iSGLT-2 / iDPP-4 manteniendo Metformina como 1ª línea.",
+      "plazo_maximo_cambio": "2027-06-30"
+    },
+    "alerta_logistica_vildagliptina_local": {
+      "fecha_reporte": "2026-12-23",
+      "estado": "Quiebre CENABAST informado por SS Maule; stock Hospital de Curepto aprox. 3 semanas (enero 2027 incierto). Coordinar con Farmacia antes de indicar cambio masivo."
+    },
+    "derivacion_inmediata_urgencia": [
+      "Cetoacidosis diabética (CAD) / Síndrome Hiperosmolar (SHH)",
+      "Hipoglicemia severa (Nivel 3)",
+      "Pie diabético complicado / isquemia aguda",
+      "Deshidratación severa / vómitos incoercibles",
+      "Potasio ≥6 mEq/L",
+      "Sospecha de ACV o IAM"
+    ],
+    "control_y_seguimiento": {
+      "fuera_de_meta": "Cada 3 meses (con HbA1c); laboratorios semestrales (HbA1c, glicemia, Hto/Hb, perfil lipídico, creatinina, RAC) + anual (transaminasas, ECG).",
+      "en_meta": "3 controles anuales (c/4 meses): 1 nutricionista, 1 enfermería, 1 médico."
+    }
+  },
+  "hospital_digital_y_red_ss_maule_2026": {
+    "celula_diabetologia_hd": [
+      "≥2 episodios de hipoglicemia (<70 mg/dL) en 1 año o hipoglicemias recurrentes nivel 1 o 2.",
+      "Seguimiento post atención presencial por hipoglicemia nivel 3.",
+      "DM2 con enfermedad hepática avanzada.",
+      "No alcanza meta de HbA1c tras Paso 3 del protocolo estandarizado siendo adherente."
+    ],
+    "celula_nefrologia_hd": [
+      "ERC etapa 3b, 4 o 5 (VFGe <45 mL/min/1,73m²) o riesgo progresión muy alto (VFGe 45–59 + RAC >300 mg/g).",
+      "Disminución de VFGe >50% en 3 meses sin criterios de urgencia.",
+      "RPC ≥200 mg/g o hematuria glomerular persistente (descartada causa urológica).",
+      "HTA no controlada en último paso HEARTS 2.0 (HTA refractaria ≥4 fármacos dosis plenas).",
+      "HTA <30 años con sospecha de HTA secundaria (con ecografía Doppler renal ≤6 meses).",
+      "HTA con proteinuria y VFGe normal."
+    ],
+    "celula_geriatria_hd": [
+      "≥70 años con Escala Clínica de Fragilidad (CFS) ≥5 Y (polifarmacia ≥9 fármacos O multimorbilidad ≥5 patologías) sin compensación CRM."
+    ],
+    "exclusiones_hd_derivar_urgencia_o_presencial": {
+      "urgencia_hospitalaria": [
+        "Potasio ≥6 mEq/L",
+        "Síndrome Urémico Grave",
+        "Edema Pulmonar Agudo por falla renal aguda",
+        "Obstrucción urinaria bilateral aguda",
+        "Emergencia Hipertensiva",
+        "Rabdomiólisis",
+        "CAD / SHH"
+      ],
+      "nefrologia_presencial_directa": [
+        "Síndrome nefrótico",
+        "Síndrome nefrítico",
+        "Sospecha de injuria renal aguda sin urgencia"
+      ]
+    },
+    "oficio_5620_tx_renal_sismaule": {
+      "alcance": "Todo paciente en HD o PD con criterios clínicos y visación previa de Nefrología del centro de diálisis (GES 1).",
+      "canal": "IC en SISMAULE (solo Hospital Regional de Talca ingresa OA pre-trasplante en SIGGES).",
+      "campos": {
+        "destino": "16-105 Hospital de Talca",
+        "especialidad": "07-108-0 de especialidad - Nefrología agenda Médica",
+        "agenda": "246 Nefrología - Trasplante",
+        "enviado_para": "realizar tratamiento",
+        "tipo_espera": "moderada"
+      }
+    }
+  },
+  "garantias_ges_cv_2026": [
+    {
+      "numero": "GES 21",
+      "problema": "Hipertensión arterial primaria o esencial (≥15 años)",
+      "oportunidad": "Confirmación 45 días | Inicio tto 24 h | Especialista 45 días"
+    },
+    {
+      "numero": "GES 7",
+      "problema": "Diabetes Mellitus tipo 2",
+      "oportunidad": "Confirmación 30 días | Inicio tto 24 h | Especialista 60 días | Fondo de ojo 12 meses"
+    },
+    {
+      "numero": "GES 64",
+      "problema": "Prevención de Enfermedad Renal Crónica (≥15 años)",
+      "oportunidad": "Inicio tto 24 h | Especialista 30 días"
+    },
+    {
+      "numero": "GES 1",
+      "problema": "ERC etapa 4 y 5 (diálisis y trasplante)",
+      "oportunidad": "HD 7 días | PD 21 días | FAV 90 días | Estudio pre-trasplante 10 meses (vía SISMAULE Agenda 246 HRT)"
+    },
+    {
+      "numero": "GES 90",
+      "problema": "Cesación del consumo de tabaco en personas de 25 años y más (Decreto 29, 16-ene-2026)",
+      "acceso": "≥25 años con consumo activo de tabaco."
+    }
+  ],
+  "reglas_motor_decision": [
+    {
+      "id": "R01_HIPERKALEMIA_URGENCIA",
+      "prioridad": 1,
+      "categoria": "Bandera Roja · Urgencia",
+      "severidad": "CRITICA",
+      "condiciones": [
+        {
+          "campo": "potasio_meq_l",
+          "op": ">=",
+          "valor": 6.0
+        }
+      ],
+      "mensaje_clinico": "Hiperkalemia severa (Potasio ≥6,0 mEq/L).",
+      "accion_sugerida": "Criterio de exclusión de Hospital Digital y derivación INMEDIATA a Unidad de Emergencia Hospitalaria (UEH). Revisar/suspender ARA-II, IECA o Espironolactona.",
+      "referencia_guia": "OFICIO_23429_CRM_2026 / VIA_DM2_CHILE_2026",
+      "garantia_ges_asociada": "GES 64 / GES 1"
+    },
+    {
+      "id": "R02_EMERGENCIA_VS_HTA_SEVERA_ASINTOMATICA",
+      "prioridad": 1,
+      "categoria": "Bandera Roja · HTA",
+      "severidad": "CRITICA",
+      "condiciones": [
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "pas",
+              "op": ">=",
+              "valor": 180
+            },
+            {
+              "campo": "pad",
+              "op": ">=",
+              "valor": 110
+            }
+          ]
+        }
+      ],
+      "mensaje_clinico": "Cifras en rango de HTA severa (≥180/110 mmHg).",
+      "accion_sugerida": "Evaluar de inmediato signos/síntomas de daño agudo de órgano blanco. Si ES sintomática -> Emergencia Hipertensiva (UEH). Si es ASINTOMÁTICA -> HEARTS 2.0 indica aplicar protocolo en APS evitando derivar a Urgencia.",
+      "referencia_guia": "VIA_HTA_HEARTS_2_0_2026 / OFICIO_23429_CRM_2026",
+      "garantia_ges_asociada": "GES 21"
+    },
+    {
+      "id": "R03_ULCERA_ACTIVA_PIE",
+      "prioridad": 1,
+      "categoria": "Bandera Roja · Pie Diabético",
+      "severidad": "CRITICA",
+      "condiciones": [
+        {
+          "campo": "ulcera_activa_pie",
+          "op": "==",
+          "valor": true
+        }
+      ],
+      "mensaje_clinico": "Úlcera activa de pie diabético (Riesgo Máximo categoría 3).",
+      "accion_sugerida": "Activar curación avanzada; si presenta infección grave, isquemia aguda o sospecha de Charcot agudo -> derivación inmediata a Urgencia / Cirugía Vascular.",
+      "referencia_guia": "VIA_DM2_CHILE_2026 / OT_PIE_DM_2013",
+      "garantia_ges_asociada": "GES 7"
+    },
+    {
+      "id": "R04_SUSPENDER_ARA2_ISGLT2_DESHIDRATACION",
+      "prioridad": 1,
+      "categoria": "Seguridad Farmacológica · CRM",
+      "severidad": "CRITICA",
+      "condiciones": [
+        {
+          "campo": "deshidratacion_aguda",
+          "op": "==",
+          "valor": true
+        },
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "ieca_ara2",
+              "op": "contains",
+              "valor": "Losart"
+            },
+            {
+              "campo": "isglt2",
+              "op": "==",
+              "valor": true
+            }
+          ]
+        }
+      ],
+      "mensaje_clinico": "Deshidratación aguda en usuario con ARA-II y/o iSGLT-2.",
+      "accion_sugerida": "Suspender TEMPORALMENTE ARA-II e iSGLT-2 por riesgo de injuria renal aguda / cetoacidosis euglicémica. Reiniciar una vez resuelto el cuadro agudo.",
+      "referencia_guia": "VIA_HTA_HEARTS_2_0_2026",
+      "garantia_ges_asociada": null
+    },
+    {
+      "id": "R05_ALERTA_RETIRO_GLIBENCLAMIDA",
+      "prioridad": 2,
+      "categoria": "Seguridad Farmacológica · Curepto",
+      "severidad": "ALTA",
+      "condiciones": [
+        {
+          "campo": "hipoglicemiantes_orales",
+          "op": "contains",
+          "valor": "Glibenclamida"
+        }
+      ],
+      "mensaje_clinico": "Usuario en tratamiento activo con Glibenclamida 5 mg (en retiro ministerial programado).",
+      "accion_sugerida": "Según Memo N°1079 Hospital de Curepto / Ord. C51 N°2191 MINSAL, planificar transición hacia iSGLT-2 o iDPP-4 manteniendo Metformina como 1ª línea. Plazo máximo de cambio: 30 de junio de 2027 (verificar stock local de Vildagliptina).",
+      "referencia_guia": "MEMO_1079_GLIBENCLAMIDA_2026 / ALERTA_VILDAGLIPTINA_2026",
+      "garantia_ges_asociada": "GES 7"
+    },
+    {
+      "id": "R06_DOBLE_BLOQUEO_IECA_ARA2",
+      "prioridad": 2,
+      "categoria": "Seguridad Farmacológica",
+      "severidad": "CRITICA",
+      "condiciones": [
+        {
+          "campo": "ieca_ara2",
+          "op": "contains",
+          "valor": "Enalapril"
+        },
+        {
+          "campo": "ieca_ara2",
+          "op": "contains",
+          "valor": "Losart"
+        }
+      ],
+      "mensaje_clinico": "Posible doble bloqueo IECA + ARA-II (Enalapril y Losartán simultáneos).",
+      "accion_sugerida": "Revisar prescripción de inmediato: evitar doble bloqueo SRAA por riesgo de hiperkalemia, hipotensión e injuria renal aguda.",
+      "referencia_guia": "VIA_HTA_HEARTS_2_0_2026",
+      "garantia_ges_asociada": "GES 21"
+    },
+    {
+      "id": "R07_HIPOGLICEMIA_RECURRENTE_HD",
+      "prioridad": 2,
+      "categoria": "Hospital Digital · Diabetología",
+      "severidad": "ALTA",
+      "condiciones": [
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "hipoglicemias_2_anio",
+              "op": "==",
+              "valor": true
+            },
+            {
+              "campo": "hipoglicemias_3_anio",
+              "op": "==",
+              "valor": true
+            }
+          ]
+        }
+      ],
+      "mensaje_clinico": "Antecedente de hipoglicemias recurrentes (≥2 eventos <70 mg/dL en 1 año).",
+      "accion_sugerida": "Derivar por Teleinterconsulta a Célula de Diabetología (Hospital Digital), revisar suspensión de sulfonilureas/ajuste de insulina y flexibilizar meta HbA1c (7,0–8,0% si fragilidad).",
+      "referencia_guia": "OFICIO_23429_CRM_2026",
+      "garantia_ges_asociada": "GES 7"
+    },
+    {
+      "id": "R08_DM2_VFGE_LT_20_HOSPITAL",
+      "prioridad": 2,
+      "categoria": "Derivación Renal / Diabetes",
+      "severidad": "CRITICA",
+      "condiciones": [
+        {
+          "campo": "dm",
+          "op": "==",
+          "valor": true
+        },
+        {
+          "campo": "vfg",
+          "op": "<",
+          "valor": 20
+        }
+      ],
+      "mensaje_clinico": "DM2 con VFGe <20 mL/min/1,73m².",
+      "accion_sugerida": "Derivar a Unidad de Diabetes Hospitalaria y Nefrología (Hospital Digital si no requiere urgencia). Suspender metformina y activar GES 1.",
+      "referencia_guia": "VIA_DM2_CHILE_2026 / OFICIO_23429_CRM_2026",
+      "garantia_ges_asociada": "GES 1 / GES 64"
+    },
+    {
+      "id": "R09_ERC_ETAPA_4_5_Y_TRASPLANTE",
+      "prioridad": 2,
+      "categoria": "Derivación Renal · GES 1",
+      "severidad": "CRITICA",
+      "condiciones": [
+        {
+          "campo": "vfg",
+          "op": "<",
+          "valor": 30
+        }
+      ],
+      "mensaje_clinico": "VFGe <30 mL/min/1,73m² (ERC etapa 4 o 5).",
+      "accion_sugerida": "Evitar sal rica en potasio (75% Na+/25% K+ contraindicada en etapas 4–5). Si NO está en TRR -> derivar a Célula Nefrología HD / presencial GES 1. Si YA está en diálisis con visación de Nefrología -> IC en SISMAULE a 16-105 Hospital de Talca, Agenda 246 Nefrología-Trasplante (Oficio 5620).",
+      "referencia_guia": "VIA_HTA_HEARTS_2_0_2026 / OFICIO_23429_CRM_2026 / OFICIO_5620_TX_RENAL_2026",
+      "garantia_ges_asociada": "GES 1 / GES 64"
+    },
+    {
+      "id": "R10_ERC_ETAPA_3B_HD_NEFRO",
+      "prioridad": 3,
+      "categoria": "Hospital Digital · Nefrología",
+      "severidad": "ALTA",
+      "condiciones": [
+        {
+          "campo": "vfg",
+          "op": ">=",
+          "valor": 30
+        },
+        {
+          "campo": "vfg",
+          "op": "<",
+          "valor": 45
+        }
+      ],
+      "mensaje_clinico": "VFGe 30–44 mL/min/1,73m² (ERC etapa 3b).",
+      "accion_sugerida": "En DM2: Metformina ½ dosis + iSGLT-2 (+ iDPP-4). Derivar por Teleinterconsulta a Célula de Nefrología (y Diabetología si DM2) en Hospital Digital con creatinina/VFGe, ELP, BUN, orina completa, RAC, hemograma y VHS.",
+      "referencia_guia": "OFICIO_23429_CRM_2026 / VIA_DM2_CHILE_2026",
+      "garantia_ges_asociada": "GES 64"
+    },
+    {
+      "id": "R11_VILDAGLIPTINA_AJUSTE_RENAL_Y_STOCK",
+      "prioridad": 3,
+      "categoria": "Ajuste Renal / Alerta Local",
+      "severidad": "MEDIA",
+      "condiciones": [
+        {
+          "campo": "vfg",
+          "op": "<",
+          "valor": 50
+        },
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "idpp4",
+              "op": "==",
+              "valor": true
+            },
+            {
+              "campo": "hipoglicemiantes_orales",
+              "op": "contains",
+              "valor": "Vildagliptina"
+            }
+          ]
+        }
+      ],
+      "mensaje_clinico": "Uso de Vildagliptina con VFGe <50 mL/min/1,73m².",
+      "accion_sugerida": "Ajustar dosis de Vildagliptina a 50 mg/día (una toma). Considerar quiebre CENABAST informado el 23/12/2026 (stock Curepto ~3 semanas).",
+      "referencia_guia": "VIA_DM2_CHILE_2026 / ALERTA_VILDAGLIPTINA_2026",
+      "garantia_ges_asociada": "GES 7"
+    },
+    {
+      "id": "R12_RAC_A3_SEVERA",
+      "prioridad": 3,
+      "categoria": "Derivación Renal",
+      "severidad": "ALTA",
+      "condiciones": [
+        {
+          "campo": "rac",
+          "op": ">",
+          "valor": 300
+        }
+      ],
+      "mensaje_clinico": "Albuminuria severa (RAC >300 mg/g).",
+      "accion_sugerida": "Meta PA <130/80 mmHg, optimizar ARA-II + iSGLT-2 según criterio GES; si VFGe 45–59 derivar a Célula Nefrología Hospital Digital.",
+      "referencia_guia": "OFICIO_23429_CRM_2026 / VIA_HTA_HEARTS_2_0_2026",
+      "garantia_ges_asociada": "GES 64"
+    },
+    {
+      "id": "R13_RAC_A2_CONFIRMACION",
+      "prioridad": 4,
+      "categoria": "Tamizaje Renal",
+      "severidad": "MEDIA",
+      "condiciones": [
+        {
+          "campo": "rac",
+          "op": ">=",
+          "valor": 30
+        },
+        {
+          "campo": "rac",
+          "op": "<=",
+          "valor": 300
+        },
+        {
+          "campo": "rac_confirmada_3_meses",
+          "op": "!=",
+          "valor": true
+        }
+      ],
+      "mensaje_clinico": "RAC 30–300 mg/g pendiente de confirmación.",
+      "accion_sugerida": "Repetir RAC y creatinina/VFGe en 3 meses para confirmar ERC persistente y activar GES 64.",
+      "referencia_guia": "OFICIO_23429_CRM_2026 / VIA_HTA_HEARTS_2_0_2026",
+      "garantia_ges_asociada": "GES 64"
+    },
+    {
+      "id": "R14_HTA_HEARTS_2_0_ESCALAMIENTO",
+      "prioridad": 4,
+      "categoria": "Compensación · HEARTS 2.0",
+      "severidad": "ALTA",
+      "condiciones": [
+        {
+          "campo": "hta",
+          "op": "==",
+          "valor": true
+        },
+        {
+          "campo": "edad",
+          "op": "<",
+          "valor": 80
+        },
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "pas",
+              "op": ">=",
+              "valor": 140
+            },
+            {
+              "campo": "pad",
+              "op": ">=",
+              "valor": 90
+            }
+          ]
+        }
+      ],
+      "mensaje_clinico": "HTA fuera de meta en <80 años (PA ≥140/90 mmHg).",
+      "accion_sugerida": "Controlar cada 15–30 días. Escalar paso HEARTS 2.0 (1: L50+A5 → 2: L100+A10 → 3: +HCTZ25 → 4: +HCTZ50 → 5: +Espironolactona 25 mg con Crea/K+ → 6: control 2 sem, si persiste derivar a Célula Nefrología HD).",
+      "referencia_guia": "VIA_HTA_HEARTS_2_0_2026 / OFICIO_23429_CRM_2026",
+      "garantia_ges_asociada": "GES 21"
+    },
+    {
+      "id": "R15_HTA_META_ALTO_MUY_ALTO_CRM",
+      "prioridad": 4,
+      "categoria": "Optimización · CRM",
+      "severidad": "MEDIA",
+      "condiciones": [
+        {
+          "campo": "edad",
+          "op": "<",
+          "valor": 80
+        },
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "riesgo_cv",
+              "op": "in",
+              "valor": [
+                "ALTO",
+                "MUY_ALTO"
+              ]
+            },
+            {
+              "campo": "dm",
+              "op": "==",
+              "valor": true
+            },
+            {
+              "campo": "rac",
+              "op": ">=",
+              "valor": 30
+            }
+          ]
+        },
+        {
+          "campo": "pas",
+          "op": ">=",
+          "valor": 130
+        },
+        {
+          "campo": "pas",
+          "op": "<",
+          "valor": 140
+        }
+      ],
+      "mensaje_clinico": "PAS 130–139 mmHg en paciente con RCV Alto/Muy Alto, DM2 o albuminuria.",
+      "accion_sugerida": "Según HEARTS 2.0 / Oficio 23429, la meta terapéutica es <130/80 mmHg según tolerancia.",
+      "referencia_guia": "VIA_HTA_HEARTS_2_0_2026 / OFICIO_23429_CRM_2026",
+      "garantia_ges_asociada": "GES 21"
+    },
+    {
+      "id": "R16_HTA_80_MAS_INDIVIDUALIZADA",
+      "prioridad": 4,
+      "categoria": "Compensación · HTA",
+      "severidad": "MEDIA",
+      "condiciones": [
+        {
+          "campo": "hta",
+          "op": "==",
+          "valor": true
+        },
+        {
+          "campo": "edad",
+          "op": ">=",
+          "valor": 80
+        },
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "pas",
+              "op": ">=",
+              "valor": 150
+            },
+            {
+              "campo": "pad",
+              "op": ">=",
+              "valor": 90
+            }
+          ]
+        }
+      ],
+      "mensaje_clinico": "HTA elevada en persona ≥80 años (contraindicado protocolo HEARTS 2.0 estándar).",
+      "accion_sugerida": "Establecer meta individualizada: la cifra más baja tolerada evitando hipotensión ortostática, caídas o deterioro renal.",
+      "referencia_guia": "OFICIO_23429_CRM_2026 / VIA_HTA_HEARTS_2_0_2026",
+      "garantia_ges_asociada": "GES 21"
+    },
+    {
+      "id": "R17_DM2_HBA1C_GT_10_O_SINTOMATICA",
+      "prioridad": 3,
+      "categoria": "Compensación · DM2",
+      "severidad": "ALTA",
+      "condiciones": [
+        {
+          "campo": "dm",
+          "op": "==",
+          "valor": true
+        },
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "hba1c",
+              "op": ">",
+              "valor": 10.0
+            },
+            {
+              "campo": "sintomas_catabolicos_dm",
+              "op": "==",
+              "valor": true
+            }
+          ]
+        }
+      ],
+      "mensaje_clinico": "DM2 con HbA1c >10% y/o síntomas catabólicos/baja de peso.",
+      "accion_sugerida": "Iniciar Insulina Basal (máx. 0,5 UI/kg/día) + Metformina (+ Atorvastatina 40 mg). Descartar CAD/SHH o infección.",
+      "referencia_guia": "VIA_DM2_CHILE_2026",
+      "garantia_ges_asociada": "GES 7"
+    },
+    {
+      "id": "R18_DM2_FUERA_META_45_79",
+      "prioridad": 4,
+      "categoria": "Compensación · DM2",
+      "severidad": "MEDIA",
+      "condiciones": [
+        {
+          "campo": "dm",
+          "op": "==",
+          "valor": true
+        },
+        {
+          "campo": "edad",
+          "op": "<",
+          "valor": 80
+        },
+        {
+          "campo": "hba1c",
+          "op": ">=",
+          "valor": 7.0
+        },
+        {
+          "campo": "hba1c",
+          "op": "<=",
+          "valor": 10.0
+        }
+      ],
+      "mensaje_clinico": "HbA1c fuera de meta en <80 años (meta <7,0%; 6,0–7,0% en <45 años sin complicaciones).",
+      "accion_sugerida": "Optimizar terapia según VFGe y comorbilidad CRM (iSGLT-2 ± iDPP-4 ± Insulina basal). Control c/3 meses con HbA1c. Si no logra meta tras Paso 3 adherente -> Célula Diabetología HD.",
+      "referencia_guia": "OFICIO_23429_CRM_2026 / VIA_DM2_CHILE_2026",
+      "garantia_ges_asociada": "GES 7"
+    },
+    {
+      "id": "R19_GERIATRIA_HD_FRAGILIDAD",
+      "prioridad": 4,
+      "categoria": "Hospital Digital · Geriatría",
+      "severidad": "MEDIA",
+      "condiciones": [
+        {
+          "campo": "edad",
+          "op": ">=",
+          "valor": 70
+        },
+        {
+          "campo": "escala_fragilidad_cfs",
+          "op": ">=",
+          "valor": 5
+        },
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "num_farmacos",
+              "op": ">=",
+              "valor": 9
+            },
+            {
+              "campo": "num_patologias_cronicas",
+              "op": ">=",
+              "valor": 5
+            }
+          ]
+        }
+      ],
+      "mensaje_clinico": "Persona mayor ≥70 años con fragilidad (CFS ≥5) y polifarmacia (≥9) o multimorbilidad (≥5).",
+      "accion_sugerida": "Derivar a Célula de Geriatría (Hospital Digital) para orientación terapéutica integral y ajuste de metas seguras.",
+      "referencia_guia": "OFICIO_23429_CRM_2026",
+      "garantia_ges_asociada": null
+    },
+    {
+      "id": "R20_PREVENCION_SECUNDARIA_ECV_HEARTS_2_0",
+      "prioridad": 3,
+      "categoria": "Prevención Secundaria · CRM",
+      "severidad": "ALTA",
+      "condiciones": [
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "iam_previo",
+              "op": "==",
+              "valor": true
+            },
+            {
+              "campo": "acv_isquemico",
+              "op": "==",
+              "valor": true
+            },
+            {
+              "campo": "ecv_aterosclerotica",
+              "op": "==",
+              "valor": true
+            }
+          ]
+        },
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "estatina",
+              "op": "==",
+              "valor": false
+            },
+            {
+              "campo": "aas",
+              "op": "==",
+              "valor": false
+            }
+          ]
+        }
+      ],
+      "mensaje_clinico": "ECV establecida sin cobertura completa de prevención secundaria (estatina y/o AAS).",
+      "accion_sugerida": "HEARTS 2.0 indica en ECV: Atorvastatina 80 mg/día + iSGLT-2 10 mg/día (según criterios GES) + AAS 100 mg/día (si no hay contraindicación). Meta LDL <55 mg/dL (Muy Alto RCV).",
+      "referencia_guia": "VIA_HTA_HEARTS_2_0_2026",
+      "garantia_ges_asociada": "GES 21"
+    },
+    {
+      "id": "R21_LDL_MUY_ALTO_FUERA_META",
+      "prioridad": 5,
+      "categoria": "Compensación · DLP",
+      "severidad": "MEDIA",
+      "condiciones": [
+        {
+          "campo": "riesgo_cv",
+          "op": "==",
+          "valor": "MUY_ALTO"
+        },
+        {
+          "campo": "ldl",
+          "op": ">=",
+          "valor": 55
+        }
+      ],
+      "mensaje_clinico": "Col-LDL sobre meta para RCV MUY ALTO (<55 mg/dL según HEARTS 2.0).",
+      "accion_sugerida": "Optimizar estatina de alta intensidad (Atorvastatina 80 mg/día) y repetir perfil lipídico en 6–8 semanas.",
+      "referencia_guia": "VIA_HTA_HEARTS_2_0_2026",
+      "garantia_ges_asociada": null
+    },
+    {
+      "id": "R22_LDL_ALTO_FUERA_META",
+      "prioridad": 5,
+      "categoria": "Compensación · DLP",
+      "severidad": "MEDIA",
+      "condiciones": [
+        {
+          "campo": "riesgo_cv",
+          "op": "==",
+          "valor": "ALTO"
+        },
+        {
+          "campo": "ldl",
+          "op": ">=",
+          "valor": 70
+        }
+      ],
+      "mensaje_clinico": "Col-LDL sobre meta para RCV ALTO (<70 mg/dL).",
+      "accion_sugerida": "Optimizar Atorvastatina (20–40 mg/día en DM2/ERC; 20 mg en otros Alto RCV) y controlar en 6–8 semanas.",
+      "referencia_guia": "VIA_HTA_HEARTS_2_0_2026 / OFICIO_23429_CRM_2026",
+      "garantia_ges_asociada": null
+    },
+    {
+      "id": "R23_LDL_BAJO_MOD_FUERA_META",
+      "prioridad": 5,
+      "categoria": "Compensación · DLP",
+      "severidad": "BAJA",
+      "condiciones": [
+        {
+          "campo": "riesgo_cv",
+          "op": "in",
+          "valor": [
+            "BAJO",
+            "MODERADO"
+          ]
+        },
+        {
+          "campo": "ldl",
+          "op": ">=",
+          "valor": 100
+        }
+      ],
+      "mensaje_clinico": "Col-LDL sobre meta actualizada para RCV Bajo/Moderado (<100 mg/dL en HEARTS 2.0).",
+      "accion_sugerida": "Reforzar medidas no farmacológicas y evaluar indicación de estatina según perfil clínico.",
+      "referencia_guia": "VIA_HTA_HEARTS_2_0_2026",
+      "garantia_ges_asociada": null
+    },
+    {
+      "id": "R24_VACUNA_NEUMOCOCO_ALTO_CUALQUIER_EDAD",
+      "prioridad": 6,
+      "categoria": "Prevención · Inmunización",
+      "severidad": "BAJA",
+      "condiciones": [
+        {
+          "operador_grupo": "OR",
+          "reglas": [
+            {
+              "campo": "dm",
+              "op": "==",
+              "valor": true
+            },
+            {
+              "campo": "ecv_aterosclerotica",
+              "op": "==",
+              "valor": true
+            },
+            {
+              "campo": "vfg",
+              "op": "<",
+              "valor": 60
+            }
+          ]
+        }
+      ],
+      "mensaje_clinico": "Indicación de vacunación antineumocócica independientemente de la edad (más Influenza y COVID anual).",
+      "accion_sugerida": "Verificar y registrar estado vacunal antineumocócico, influenza y COVID-19.",
+      "referencia_guia": "VIA_HTA_HEARTS_2_0_2026",
+      "garantia_ges_asociada": null
+    },
+    {
+      "id": "R25_GES_90_CESACION_TABACO",
+      "prioridad": 5,
+      "categoria": "Prevención · GES 90 (2026)",
+      "severidad": "MEDIA",
+      "condiciones": [
+        {
+          "campo": "tabaquismo",
+          "op": "==",
+          "valor": true
+        },
+        {
+          "campo": "edad",
+          "op": ">=",
+          "valor": 25
+        }
+      ],
+      "mensaje_clinico": "Consumo activo de tabaco en persona ≥25 años — Elegible para GES N°90 (vigente 2026).",
+      "accion_sugerida": "Activar orientación y consejería de cesación tabáquica bajo garantía GES N°90 (Decreto 29/2026).",
+      "referencia_guia": "DECRETO_29_GES_90_2026",
+      "garantia_ges_asociada": "GES 90"
+    },
+    {
+      "id": "R26_ABANDONO_12_MESES",
+      "prioridad": 4,
+      "categoria": "Continuidad de Cuidado",
+      "severidad": "ALTA",
+      "condiciones": [
+        {
+          "campo": "fecha_ultimo_control",
+          "op": "months_since_gt",
+          "valor": 12
+        }
+      ],
+      "mensaje_clinico": "Más de 12 meses sin control cardiovascular (abandono del programa).",
+      "accion_sugerida": "Rescatar y reingresar con orden de exámenes actualizada; considerar dispensación hasta por 3 meses una vez compensado.",
+      "referencia_guia": "OT_PSCV_2017_REF_COMP / VIA_HTA_HEARTS_2_0_2026",
+      "garantia_ges_asociada": null
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import {
   ClinicalRule,
   Cohort,
   CopilotStructuredResponse,
+  PatientCopilotClinicalOverrides,
   PatientCopilotStructuredResponse,
   DataQualityIssue,
   DatabaseConnectionStatus,
@@ -661,9 +662,13 @@ export const pscvApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  queryPatientCopilot: (patientId: string) =>
+  queryPatientCopilot: (
+    patientId: string,
+    body?: { cutDate?: string; overrides?: PatientCopilotClinicalOverrides }
+  ) =>
     apiFetch<{ result: PatientCopilotStructuredResponse }>(`/api/patients/${patientId}/copilot`, {
       method: 'POST',
+      body: body ? JSON.stringify(body) : undefined,
     }),
   updatePrivacyPolicy: (body: Partial<PrivacyGovernanceConfig>) =>
     apiFetch<{ privacyPolicy: PrivacyGovernanceConfig }>('/api/governance/privacy', {

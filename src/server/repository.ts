@@ -35,10 +35,19 @@ import {
   UserAccount,
 } from '../shared/types';
 import {
+  addDaysIso,
   generatePatientNeeds,
   normalizeClinicalRules,
   recomputePatientClinicalState,
 } from '../shared/rulesEngine';
+import { filterMinimizedRawFields } from '../shared/security';
+import {
+  extractAllRawFields,
+  hasDisplacedTarjeteroMarkers,
+  normalizeHeader,
+  parseTarjeteroRow,
+  realignTarjeteroRow,
+} from '../shared/tarjeteroParser';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.join(DATA_DIR, 'pscv_store.json');
@@ -160,7 +169,175 @@ function normalizeDatabaseState(parsed: DatabaseState): DatabaseState {
     },
     };
   });
+  const defaultCut = parsed.defaultCutDate || '2026-12-02';
+  const minimizeSensitive = parsed.privacyPolicy?.minimizeSensitiveExcelColumns ?? true;
+  parsed.patients = parsed.patients.map((patient) =>
+    repairPersistedShiftedTarjeteroPatient(patient, defaultCut, minimizeSensitive)
+  );
   return parsed;
+}
+
+function repairPersistedShiftedTarjeteroPatient(
+  patient: Patient,
+  defaultCutDate: string,
+  minimizeSensitive: boolean
+): Patient {
+  let repaired = false;
+  const hasFootSpecialist = patient.encounters.some(
+    (e) => e.sourceSystem?.startsWith('Pie Diabético') || e.sourceSystem?.startsWith('Podología')
+  );
+
+  for (const enc of patient.encounters) {
+    if (!enc.sourceSystem?.startsWith('Tarjetero') || !enc.rawPayload) continue;
+    if (!hasDisplacedTarjeteroMarkers(enc.rawPayload)) continue;
+
+    const repairedRaw = realignTarjeteroRow(enc.rawPayload);
+    const repairedParsed = parseTarjeteroRow(repairedRaw, enc.encounterDate || defaultCutDate);
+    enc.rawPayload = extractAllRawFields(repairedRaw);
+
+    // Replace boolean-column diagnoses previously derived from shifted Tarjetero columns (keep CIE-10 & other sources)
+    patient.diagnoses = patient.diagnoses.filter(
+      (d) => !(d.source === enc.sourceSystem && d.conditionCode === d.category)
+    );
+    for (const cat of repairedParsed.diagnoses) {
+      if (!patient.diagnoses.some((d) => d.category === cat && d.isActive)) {
+        patient.diagnoses.push({
+          id: `dx-${crypto.randomUUID().slice(0, 8)}`,
+          conditionCode: cat,
+          conditionLabel: cat,
+          category: cat,
+          diagnosedAt: repairedParsed.controlDate || repairedParsed.attentionDate || defaultCutDate,
+          isActive: true,
+          source: enc.sourceSystem,
+        });
+      }
+    }
+
+    if (!hasFootSpecialist) {
+      const hasFootSignal =
+        repairedParsed.footFlags.activeUlcer ||
+        repairedParsed.footFlags.amputation ||
+        repairedParsed.footFlags.neuropathy ||
+        repairedParsed.footFlags.padPulses;
+      patient.foot = hasFootSignal
+        ? {
+            id: patient.foot?.id || `foot-${patient.id}`,
+            assessedAt: repairedParsed.controlDate || defaultCutDate,
+            ulcerHistory: repairedParsed.footFlags.activeUlcer,
+            amputationHistory: repairedParsed.footFlags.amputation,
+            monofilamentLeft: repairedParsed.footFlags.neuropathy ? 'Disminuido' : 'Normal',
+            monofilamentRight: repairedParsed.footFlags.neuropathy ? 'Disminuido' : 'Normal',
+            pulsesStatus: repairedParsed.footFlags.padPulses ? 'Disminuidos' : 'Presentes bilaterales',
+            deformities: repairedParsed.footFlags.amputationType || 'Sin deformidades registradas',
+            skinStatus: repairedParsed.footFlags.activeUlcer ? 'Lesión activa' : 'Íntegra',
+            riskCategory:
+              repairedParsed.footFlags.activeUlcer || repairedParsed.footFlags.amputation
+                ? 'Máximo / Pie ulcerado'
+                : repairedParsed.footFlags.neuropathy || repairedParsed.footFlags.padPulses
+                ? 'Alto'
+                : 'Bajo',
+            lesions: patient.foot?.lesions || [],
+            podologyDate: repairedParsed.controlDate || defaultCutDate,
+            nextDueAt: patient.foot?.nextDueAt ?? null,
+          }
+        : null;
+    }
+
+    const baseDate = repairedParsed.controlDate || defaultCutDate;
+    const repairedIngredientKeys = new Set(
+      repairedParsed.medications.map((m) => normalizeHeader(m.activeIngredient))
+    );
+    patient.medications = patient.medications.filter((m) => {
+      const isTarjeteroMed =
+        !m.endedAt &&
+        m.startedAt === baseDate &&
+        (m.dose === 'Esquema vigente' || m.dose === '100 mg/día');
+      if (!isTarjeteroMed) return true;
+      return repairedIngredientKeys.has(normalizeHeader(m.activeIngredient));
+    });
+    for (const med of repairedParsed.medications) {
+      const exists = patient.medications.some(
+        (m) => normalizeHeader(m.drugName) === normalizeHeader(med.drugName) && !m.endedAt
+      );
+      if (!exists) {
+        patient.medications.push({
+          id: `med-${crypto.randomUUID().slice(0, 8)}`,
+          drugName: med.drugName,
+          activeIngredient: med.activeIngredient,
+          dose: med.dose,
+          frequency: 'Cada 24 horas',
+          route: 'Oral',
+          startedAt: baseDate,
+          endedAt: null,
+          adherence: 'Alta',
+          intolerances: null,
+          contraindications: null,
+          responsibleName: repairedParsed.professionalName || patient.responsibleName,
+          heartsStep: med.heartsStep,
+          fofarProgram: true,
+          lastDispensedAt: baseDate,
+          coverageDays: 30,
+          nextPickupDueAt: addDaysIso(baseDate, 30),
+          prescriptionExpiresAt: addDaysIso(baseDate, 180),
+          moriskyScore: 'Adherente',
+        });
+      }
+    }
+
+    const matchSource = enc.sourceSystem.match(/^Tarjetero \((.+)\)$/);
+    const sourceFile = matchSource ? matchSource[1] : enc.sourceSystem;
+    const { keptFields } = filterMinimizedRawFields(enc.rawPayload, minimizeSensitive);
+    patient.capturedColumns = patient.capturedColumns || {};
+    for (const [col, meta] of Object.entries(patient.capturedColumns)) {
+      if (meta?.sourceFile === sourceFile && !(col in keptFields)) {
+        delete patient.capturedColumns[col];
+      }
+    }
+    for (const [col, val] of Object.entries(keptFields)) {
+      patient.capturedColumns[col] = {
+        value: val,
+        sourceFile,
+        updatedAt: repairedParsed.controlDate || repairedParsed.attentionDate || defaultCutDate,
+      };
+    }
+
+    patient.smoking = repairedParsed.riskFactors.tabaquismo || undefined;
+    patient.sedentary = repairedParsed.riskFactors.sedentarismo || undefined;
+    patient.venousUlcerActive = repairedParsed.footFlags.venousUlcer || undefined;
+    repaired = true;
+  }
+
+  if (patient.capturedColumns) {
+    const flat: Record<string, unknown> = {};
+    for (const [k, meta] of Object.entries(patient.capturedColumns)) {
+      flat[k] = meta?.value ?? null;
+    }
+    if (hasDisplacedTarjeteroMarkers(flat)) {
+      const alignedFlat = realignTarjeteroRow(flat);
+      const oldCaptured = { ...patient.capturedColumns };
+      const nextCaptured: NonNullable<Patient['capturedColumns']> = {};
+      for (const [k, val] of Object.entries(alignedFlat)) {
+        if (val === null || val === undefined || String(val).trim() === '') continue;
+        const meta =
+          oldCaptured[k] ||
+          Object.values(oldCaptured).find((m) => String(m?.value ?? '').trim() === String(val).trim());
+        nextCaptured[k] = {
+          value: typeof val === 'number' || typeof val === 'string' ? val : String(val),
+          sourceFile: meta?.sourceFile || 'Tarjetero',
+          updatedAt: meta?.updatedAt || defaultCutDate,
+        };
+      }
+      patient.capturedColumns = nextCaptured;
+      repaired = true;
+    }
+  }
+
+  if (!repaired) return patient;
+  try {
+    return recomputePatientClinicalState(patient, defaultCutDate);
+  } catch {
+    return patient;
+  }
 }
 
 export class PscvRepository {
