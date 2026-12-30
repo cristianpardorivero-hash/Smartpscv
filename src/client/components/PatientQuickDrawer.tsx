@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CalendarPlus, ExternalLink, Lock, ShieldAlert, User, UserX } from 'lucide-react';
+import { formatBirthDateDisplay } from '../../shared/birthDate';
 import { computeExamValidity, getLatestLab } from '../../shared/rulesEngine';
 import { ClinicalNeed, Patient, RoleDefinition } from '../../shared/types';
 import { ProgramStatusModal } from './ProgramStatusModal';
@@ -49,7 +50,7 @@ export function PatientQuickDrawer({
       open={Boolean(patient)}
       onClose={onClose}
       title={patient.fullName}
-      subtitle={`${patient.rutMasked} · ${patient.age} años · ${patient.sex} · Sector ${patient.sectorName} (${patient.rurality})`}
+      subtitle={`${patient.rutMasked} · ${patient.age} años · F. Nac: ${formatBirthDateDisplay(patient.birthDate)} · ${patient.sex} · Sector ${patient.sectorName} (${patient.rurality})`}
     >
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-slate-200 dark:border-slate-800">

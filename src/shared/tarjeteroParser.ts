@@ -5,6 +5,7 @@ import {
   RetinalStatus,
   RiskCategory,
 } from './types';
+import { deriveBirthDateFromAgeDays } from './birthDate';
 
 export interface TarjeteroParsedLab {
   analyte: AnalyteType;
@@ -28,6 +29,8 @@ export interface ParsedTarjeteroRecord {
   rutMasked: string;
   fullName: string;
   age: number | null;
+  ageDays?: number | null;
+  derivedBirthDate?: string | null;
   sex: 'Femenino' | 'Masculino';
   sectorName: string;
   prevision: string;
@@ -744,6 +747,10 @@ export function parseTarjeteroRow(
   const age = parseNumericCell(
     pickCell(rawRow, norm, colMap, 'edad', ['Edad Expresada en Años', 'Edad'])
   );
+  const ageDays = parseNumericCell(
+    pickCell(rawRow, norm, colMap, 'edadDias', ['Edad Expresada en Días', 'Edad Expresada en Dias', 'Edad en Días'])
+  );
+  const derivedBirthDate = deriveBirthDateFromAgeDays(attentionDate, ageDays, age);
 
   const rawSector = String(
     pickCell(rawRow, norm, colMap, 'sector', ['Sector', 'Sector Territorial']) ?? ''
@@ -1187,6 +1194,8 @@ export function parseTarjeteroRow(
     rutMasked: identity.rutMasked || (identity.rutBody ? formatRutDisplay(identity.rutBody) : 'Sin RUT'),
     fullName: identity.fullName,
     age,
+    ageDays,
+    derivedBirthDate,
     sex,
     sectorName,
     prevision,
@@ -1240,6 +1249,8 @@ export interface ParsedPieDiabeticoRecord {
   rutMasked: string;
   fullName: string;
   age: number | null;
+  ageDays?: number | null;
+  derivedBirthDate?: string | null;
   sex: 'Femenino' | 'Masculino';
   sectorName: string;
   familyCode: string;
@@ -1377,6 +1388,10 @@ export function parsePieDiabeticoRow(
   const age = parseNumericCell(
     pickCell(rawRow, norm, colMap, 'edad', ['Edad Expresada en Años', 'Edad'])
   );
+  const ageDays = parseNumericCell(
+    pickCell(rawRow, norm, colMap, 'edadDias', ['Edad Expresada en Días', 'Edad Expresada en Dias', 'Edad en Días'])
+  );
+  const derivedBirthDate = deriveBirthDateFromAgeDays(attentionDate, ageDays, age);
 
   const rawSector = String(
     pickCell(rawRow, norm, colMap, 'sector', ['Sector', 'Sector Territorial']) ?? ''
@@ -1516,6 +1531,8 @@ export function parsePieDiabeticoRow(
     rutMasked: identity.rutMasked || (identity.rutBody ? formatRutDisplay(identity.rutBody) : 'Sin RUT'),
     fullName: identity.fullName,
     age,
+    ageDays,
+    derivedBirthDate,
     sex,
     sectorName,
     familyCode,
@@ -1558,6 +1575,8 @@ export interface ParsedPodologiaRecord {
   rutMasked: string;
   fullName: string;
   age: number | null;
+  ageDays?: number | null;
+  derivedBirthDate?: string | null;
   sex: 'Femenino' | 'Masculino';
   sectorName: string;
   familyCode: string;
@@ -1684,6 +1703,10 @@ export function parsePodologiaRow(
   const age = parseNumericCell(
     pickCell(rawRow, norm, colMap, 'edad', ['Edad Expresada en Años', 'Edad'])
   );
+  const ageDays = parseNumericCell(
+    pickCell(rawRow, norm, colMap, 'edadDias', ['Edad Expresada en Días', 'Edad Expresada en Dias', 'Edad en Días'])
+  );
+  const derivedBirthDate = deriveBirthDateFromAgeDays(attentionDate, ageDays, age);
 
   const rawSector = String(
     pickCell(rawRow, norm, colMap, 'sector', ['Sector', 'Sector Territorial']) ?? ''
@@ -1796,6 +1819,8 @@ export function parsePodologiaRow(
     rutMasked: identity.rutMasked || (identity.rutBody ? formatRutDisplay(identity.rutBody) : 'Sin RUT'),
     fullName: identity.fullName,
     age,
+    ageDays,
+    derivedBirthDate,
     sex,
     sectorName,
     familyCode,
@@ -1835,6 +1860,8 @@ export interface ParsedEnfermeriaRecord {
   rutMasked: string;
   fullName: string;
   age: number | null;
+  ageDays?: number | null;
+  derivedBirthDate?: string | null;
   sex: 'Femenino' | 'Masculino';
   sectorName: string;
   familyCode: string;
@@ -1985,6 +2012,10 @@ export function parseEnfermeriaRow(
   const age = parseNumericCell(
     pickCell(rawRow, norm, colMap, 'edad', ['Edad Expresada en Años', 'Edad'])
   );
+  const ageDays = parseNumericCell(
+    pickCell(rawRow, norm, colMap, 'edadDias', ['Edad Expresada en Días', 'Edad Expresada en Dias', 'Edad en Días'])
+  );
+  const derivedBirthDate = deriveBirthDateFromAgeDays(attentionDate, ageDays, age);
 
   const rawSector = String(
     pickCell(rawRow, norm, colMap, 'sector', ['Sector', 'Sector Territorial']) ?? ''
@@ -2152,6 +2183,8 @@ export function parseEnfermeriaRow(
     rutMasked: identity.rutMasked || (identity.rutBody ? formatRutDisplay(identity.rutBody) : 'Sin RUT'),
     fullName: identity.fullName,
     age,
+    ageDays,
+    derivedBirthDate,
     sex,
     sectorName,
     familyCode,

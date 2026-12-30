@@ -14,12 +14,19 @@ import {
 } from '../shared/rulesEngine';
 import { filterMinimizedRawFields } from '../shared/security';
 import {
+  computeAgeAtDate,
+  deriveBirthDateFromAgeDays,
+  hasReliableBirthDate,
+  isValidIsoDate,
+} from '../shared/birthDate';
+import {
   extractRutBody,
   normalizeHeader,
   ParsedEnfermeriaRecord,
   ParsedPieDiabeticoRecord,
   ParsedPodologiaRecord,
   ParsedTarjeteroRecord,
+  parseFlexibleClinicalDate,
 } from '../shared/tarjeteroParser';
 import {
   ClinicalEncounter,
@@ -263,8 +270,21 @@ export function executeNominalImport({
 
       if (!patient) {
         const newId = `pat-${crypto.randomUUID().slice(0, 8)}`;
-        const age = rec.age ?? 60;
-        const birthYear = Math.max(1920, Number(state.defaultCutDate.slice(0, 4)) - age);
+        const rawAge = rec.age ?? 60;
+        const birthYear = Math.max(1920, Number(state.defaultCutDate.slice(0, 4)) - rawAge);
+        const derivedFromDays =
+          rec.derivedBirthDate ||
+          deriveBirthDateFromAgeDays(rec.attentionDate, rec.ageDays, rec.age);
+        const resolvedBirthDate = isValidIsoDate(derivedFromDays)
+          ? derivedFromDays
+          : `${birthYear}-06-15`;
+        const resolvedBirthDateSource = isValidIsoDate(derivedFromDays)
+          ? 'exact_days'
+          : 'estimated';
+        const age =
+          resolvedBirthDateSource === 'exact_days'
+            ? computeAgeAtDate(resolvedBirthDate, state.defaultCutDate, rawAge)
+            : rawAge;
         const diagnoses = rec.diagnoses.map((cat: DiagnosisCategory, idx: number) => ({
           id: `dx-${crypto.randomUUID().slice(0, 8)}`,
           conditionCode: rec.cie10Codes[idx] || cat,
@@ -289,7 +309,8 @@ export function executeNominalImport({
           externalEhrId: pseudoEhrId || `TARJ-${newId}`,
           rutMasked: rec.rutMasked,
           fullName: rec.fullName,
-          birthDate: `${birthYear}-06-15`,
+          birthDate: resolvedBirthDate,
+          birthDateSource: resolvedBirthDateSource,
           age,
           sex: rec.sex === 'Masculino' ? 'Masculino' : 'Femenino',
           rurality: matchedSector?.rurality === 'Rural' ? 'Rural' : 'Urbano',
@@ -423,6 +444,16 @@ export function executeNominalImport({
           continue;
         }
         // Multi-Excel non-destructive merge into existing patient
+        if (!hasReliableBirthDate(patient)) {
+          const derivedFromDays =
+            rec.derivedBirthDate ||
+            deriveBirthDateFromAgeDays(rec.attentionDate, rec.ageDays, rec.age);
+          if (isValidIsoDate(derivedFromDays)) {
+            patient.birthDate = derivedFromDays;
+            patient.birthDateSource = 'exact_days';
+            patient.age = computeAgeAtDate(derivedFromDays, state.defaultCutDate, patient.age);
+          }
+        }
         if (rec.sectorName && rec.sectorName !== 'Sin sector' && patient.sectorName === 'Sin sector') {
           patient.sectorId = matchedSector?.id || patient.sectorId;
           patient.sectorName = matchedSector?.name || rec.sectorName;
@@ -669,6 +700,16 @@ export function executeNominalImport({
 
       const matchedSector = rec.sectorName ? sectorLookup.get(normalizeHeader(rec.sectorName)) : undefined;
 
+      if (!hasReliableBirthDate(patient)) {
+        const derivedFromDays =
+          rec.derivedBirthDate ||
+          deriveBirthDateFromAgeDays(rec.attentionDate, rec.ageDays, rec.age);
+        if (isValidIsoDate(derivedFromDays)) {
+          patient.birthDate = derivedFromDays;
+          patient.birthDateSource = 'exact_days';
+          patient.age = computeAgeAtDate(derivedFromDays, state.defaultCutDate, patient.age);
+        }
+      }
       if (rec.sectorName && rec.sectorName !== 'Sin sector' && patient.sectorName === 'Sin sector') {
         patient.sectorId = matchedSector?.id || patient.sectorId;
         patient.sectorName = matchedSector?.name || rec.sectorName;
@@ -803,6 +844,16 @@ export function executeNominalImport({
 
       const matchedSector = rec.sectorName ? sectorLookup.get(normalizeHeader(rec.sectorName)) : undefined;
 
+      if (!hasReliableBirthDate(patient)) {
+        const derivedFromDays =
+          rec.derivedBirthDate ||
+          deriveBirthDateFromAgeDays(rec.attentionDate, rec.ageDays, rec.age);
+        if (isValidIsoDate(derivedFromDays)) {
+          patient.birthDate = derivedFromDays;
+          patient.birthDateSource = 'exact_days';
+          patient.age = computeAgeAtDate(derivedFromDays, state.defaultCutDate, patient.age);
+        }
+      }
       if (rec.sectorName && rec.sectorName !== 'Sin sector' && patient.sectorName === 'Sin sector') {
         patient.sectorId = matchedSector?.id || patient.sectorId;
         patient.sectorName = matchedSector?.name || rec.sectorName;
@@ -914,6 +965,16 @@ export function executeNominalImport({
 
       const matchedSector = rec.sectorName ? sectorLookup.get(normalizeHeader(rec.sectorName)) : undefined;
 
+      if (!hasReliableBirthDate(patient)) {
+        const derivedFromDays =
+          rec.derivedBirthDate ||
+          deriveBirthDateFromAgeDays(rec.attentionDate, rec.ageDays, rec.age);
+        if (isValidIsoDate(derivedFromDays)) {
+          patient.birthDate = derivedFromDays;
+          patient.birthDateSource = 'exact_days';
+          patient.age = computeAgeAtDate(derivedFromDays, state.defaultCutDate, patient.age);
+        }
+      }
       if (rec.sectorName && rec.sectorName !== 'Sin sector' && patient.sectorName === 'Sin sector') {
         patient.sectorId = matchedSector?.id || patient.sectorId;
         patient.sectorName = matchedSector?.name || rec.sectorName;
@@ -1195,17 +1256,87 @@ export function executeNominalImport({
       } else {
         // Pacientes, Diagnósticos, Agenda, Prestaciones o cualquier futuro tipo de archivo:
         // solo enriquece datos complementarios de pacientes ya registrados en el Tarjetero.
-        if (row.sectorName && String(row.sectorName).trim()) {
-          patient.sectorName = String(row.sectorName).trim();
+        const patientSectorLookup = buildSectorLookup(patient.institutionId || targetInstId);
+        let changed = false;
+
+        const rawSector = String(row.sectorName || '').trim();
+        if (rawSector && normalizeHeader(rawSector) !== 'sin sector') {
+          const matchedSector = patientSectorLookup.get(normalizeHeader(rawSector));
+          const nextSectorName = matchedSector?.name || rawSector;
+          const nextSectorId = matchedSector?.id || patient.sectorId;
+          if (patient.sectorName !== nextSectorName || patient.sectorId !== nextSectorId) {
+            patient.sectorName = nextSectorName;
+            patient.sectorId = nextSectorId;
+            if (matchedSector && !String(row.rurality || '').trim()) {
+              patient.rurality = matchedSector.rurality === 'Rural' ? 'Rural' : 'Urbano';
+            }
+            changed = true;
+          }
         }
+
+        const rawRurality = normalizeHeader(String(row.rurality || '').trim());
+        if (rawRurality === 'rural' || rawRurality === 'urbano') {
+          const nextRurality: Patient['rurality'] = rawRurality === 'rural' ? 'Rural' : 'Urbano';
+          if (patient.rurality !== nextRurality) {
+            patient.rurality = nextRurality;
+            changed = true;
+          }
+        }
+
+        const rawBirthDate = String(row.birthDate || '').trim();
+        if (rawBirthDate) {
+          const parsedBirth = parseFlexibleClinicalDate(rawBirthDate, null);
+          if (isValidIsoDate(parsedBirth)) {
+            const birthY = Number(parsedBirth.slice(0, 4));
+            const maxYear = Number(state.defaultCutDate.slice(0, 4)) || new Date().getFullYear();
+            if (birthY >= 1900 && birthY <= maxYear) {
+              if (patient.birthDate !== parsedBirth || patient.birthDateSource !== 'manual') {
+                patient.birthDate = parsedBirth;
+                patient.birthDateSource = 'manual';
+                patient.age = computeAgeAtDate(parsedBirth, state.defaultCutDate, patient.age);
+                changed = true;
+              }
+            }
+          }
+        }
+
+        const rawPhone = String(row.phoneMasked || row.phone || '').trim();
+        if (rawPhone && normalizeHeader(rawPhone) !== 'sin telefono registrado') {
+          if (patient.phoneMasked !== rawPhone) {
+            patient.phoneMasked = rawPhone;
+            changed = true;
+          }
+        }
+
+        const rawAddress = String(row.addressLocality || '').trim();
+        if (rawAddress) {
+          if (patient.addressLocality !== rawAddress) {
+            patient.addressLocality = rawAddress;
+            changed = true;
+          }
+        }
+
+        const rawSex = normalizeHeader(String(row.sex || '').trim());
+        if (rawSex === 'm' || rawSex.startsWith('masc') || rawSex === 'f' || rawSex.startsWith('fem')) {
+          const nextSex: Patient['sex'] =
+            rawSex === 'm' || rawSex.startsWith('masc') ? 'Masculino' : 'Femenino';
+          if (patient.sex !== nextSex) {
+            patient.sex = nextSex;
+            changed = true;
+          }
+        }
+
         mergeCapturedColumns(
           patient,
           row.__rawFields as Record<string, string | number | null> | undefined,
           filename,
           state.defaultCutDate
         );
-        touchedPatients.add(patient);
-        updatedCount++;
+        if (changed) {
+          touchedPatients.add(patient);
+          touchedPatientsWithAudit.add(patient);
+          updatedCount++;
+        }
       }
     }
   }

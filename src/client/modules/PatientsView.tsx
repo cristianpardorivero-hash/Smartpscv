@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { ClinicalNeed, Patient, RoleDefinition } from '../../shared/types';
+import { formatBirthDateDisplay } from '../../shared/birthDate';
 import { matchesRutSearch } from '../../shared/rut';
 import {
   classifyPatientCvStatus,
@@ -534,8 +535,15 @@ export function PatientsView({
         cell: (info) => <span className="font-mono text-xs tabular-nums">{info.getValue()}</span>,
       }),
       columnHelper.accessor('age', {
-        header: 'Edad',
-        cell: (info) => <span className="font-mono text-xs tabular-nums">{info.getValue()} a</span>,
+        header: 'Edad / F. Nac.',
+        cell: (info) => (
+          <div className="font-mono text-xs tabular-nums">
+            <div>{info.getValue()} a</div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              {formatBirthDateDisplay(info.row.original.birthDate)}
+            </div>
+          </div>
+        ),
       }),
       columnHelper.accessor('sex', {
         header: 'Sexo',

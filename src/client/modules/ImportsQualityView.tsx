@@ -16,6 +16,7 @@ import {
   UploadCloud,
   User,
 } from 'lucide-react';
+import { hasReliableBirthDate } from '../../shared/birthDate';
 import {
   DEMO_DATASET_META,
   isSismauleDemoKind,
@@ -159,6 +160,35 @@ const ENFERMERIA_CORE_OVERRIDES: Array<{ key: string; label: string; aliases: st
   { key: 'cie1', label: 'Diagnóstico 1 (CIE-10)', aliases: ['Diagnostico 1 (CIE10)'] },
 ];
 
+const PACIENTES_FIELD_DEFS: Array<{ key: string; label: string; aliases: string[] }> = [
+  { key: 'patientId', label: 'ID Paciente', aliases: ['ID Paciente', 'patientId', 'id'] },
+  { key: 'rutMasked', label: 'RUT', aliases: ['RUT', 'RUN', 'rutMasked', 'Identificador', 'Paciente'] },
+  { key: 'fullName', label: 'Nombre Completo', aliases: ['Nombre Completo', 'Nombre', 'fullName', 'Paciente'] },
+  { key: 'birthDate', label: 'Fecha de Nacimiento', aliases: ['Fecha de Nacimiento', 'Fecha Nacimiento', 'F. Nacimiento', 'birthDate'] },
+  { key: 'sectorName', label: 'Sector Territorial', aliases: ['Sector', 'Sector Territorial', 'sectorName'] },
+  { key: 'rurality', label: 'Ruralidad', aliases: ['Ruralidad', 'rurality'] },
+  { key: 'addressLocality', label: 'Dirección / Localidad', aliases: ['Dirección / Localidad', 'Dirección', 'Direccion', 'Localidad', 'Domicilio', 'addressLocality'] },
+  { key: 'phoneMasked', label: 'Teléfono', aliases: ['Teléfono', 'Telefono', 'Teléfono Contacto', 'Celular', 'Fono', 'phoneMasked', 'phone'] },
+  { key: 'sex', label: 'Sexo', aliases: ['Sexo', 'sex'] },
+];
+
+const PACIENTES_FIELD_LABEL_MAP: Record<string, string> = Object.fromEntries(
+  PACIENTES_FIELD_DEFS.map((d) => [d.key, d.label])
+);
+
+function detectPacientesSheetHeaders(headers: string[]): boolean {
+  const normSet = new Set(headers.map((h) => normalizeHeader(h)));
+  const hasIdOrRut = normSet.has('id paciente') || normSet.has('rut') || normSet.has('rutmasked');
+  const hasEnrichCol =
+    normSet.has('fecha de nacimiento') ||
+    normSet.has('fecha nacimiento') ||
+    normSet.has('telefono') ||
+    normSet.has('sector') ||
+    normSet.has('sectorname') ||
+    normSet.has('datos pendientes');
+  return hasIdOrRut && hasEnrichCol;
+}
+
 export function ImportsQualityView({
   mode,
   institutionId,
@@ -206,6 +236,8 @@ export function ImportsQualityView({
     useState<SismauleDemoImportKind>('Tarjetero Cardiovascular');
   const [showDemoExplorer, setShowDemoExplorer] = useState(true);
   const [downloadingDemoKind, setDownloadingDemoKind] = useState<string | null>(null);
+  const [patientsExportScope, setPatientsExportScope] = useState<'missing' | 'active' | 'all'>('missing');
+  const [downloadingPatientsSheet, setDownloadingPatientsSheet] = useState(false);
   const [genericPreviewPage, setGenericPreviewPage] = useState(1);
   const [genericPreviewPageSize, setGenericPreviewPageSize] = useState(25);
 
@@ -250,7 +282,7 @@ export function ImportsQualityView({
     if (importType === 'Atenciones longitudinales') {
       return ['patientId', 'rutMasked', 'fullName', 'encounterDate', 'encounterType', 'professionalName', 'summary'];
     }
-    return ['fullName', 'rutMasked', 'age', 'sex', 'sectorName', 'rurality'];
+    return PACIENTES_FIELD_DEFS.map((d) => d.key);
   }, [importType]);
 
   const applyAutoMapping = (headers: string[], kind: ImportKind) => {
@@ -300,13 +332,16 @@ export function ImportsQualityView({
         const hit = pickFirst(aliases);
         if (hit) autoMap[field] = hit;
       });
+    } else if (kind === 'Pacientes') {
+      PACIENTES_FIELD_DEFS.forEach((def) => {
+        const hit = pickFirst(def.aliases);
+        if (hit) autoMap[def.key] = hit;
+      });
     } else {
       const fields =
         kind === 'Laboratorio'
           ? ['patientId', 'rutMasked', 'fullName', 'analyte', 'valueNumeric', 'unit', 'sampledAt']
-          : kind === 'Atenciones longitudinales'
-          ? ['patientId', 'rutMasked', 'fullName', 'encounterDate', 'encounterType', 'professionalName', 'summary']
-          : ['fullName', 'rutMasked', 'age', 'sex', 'sectorName', 'rurality'];
+          : ['patientId', 'rutMasked', 'fullName', 'encounterDate', 'encounterType', 'professionalName', 'summary'];
       fields.forEach((tf) => {
         const hit = normMap.get(normalizeHeader(tf));
         if (hit) autoMap[tf] = hit;
@@ -346,6 +381,8 @@ export function ImportsQualityView({
     const isPie = !isTarjetero && detectPieDiabeticoHeaders(headers);
     const isPodologia = !isTarjetero && !isPie && detectPodologiaHeaders(headers);
     const isEnfermeria = !isTarjetero && !isPie && !isPodologia && detectEnfermeriaHeaders(headers);
+    const isPacientesSheet =
+      !isTarjetero && !isPie && !isPodologia && !isEnfermeria && detectPacientesSheetHeaders(headers);
     setAutoDetectedTarjetero(isTarjetero);
     setAutoDetectedPie(isPie);
     setAutoDetectedPodologia(isPodologia);
@@ -360,12 +397,15 @@ export function ImportsQualityView({
         ? 'Procedimientos de Podología'
         : isEnfermeria
         ? 'Procedimientos de Enfermería'
+        : isPacientesSheet
+        ? 'Pacientes'
         : importType);
     if (!explicitKind) {
       if (isTarjetero) selectImportType('Tarjetero Cardiovascular');
       else if (isPie) selectImportType('Evaluación Pie Diabético');
       else if (isPodologia) selectImportType('Procedimientos de Podología');
       else if (isEnfermeria) selectImportType('Procedimientos de Enfermería');
+      else if (isPacientesSheet) selectImportType('Pacientes');
     }
     applyAutoMapping(headers, resolvedKind);
   };
@@ -517,28 +557,46 @@ export function ImportsQualityView({
     }
     return [
       {
-        fullName: 'SOTO REYES MARÍA MIREYA',
-        rutMasked: '7.867.396-*',
-        age: 65,
-        sex: 'Femenino',
-        sectorName: 'Urbano Curepto',
-        rurality: 'Urbano',
+        'ID Paciente': '',
+        RUT: '7.867.396-*',
+        'Nombre Completo': 'SOTO REYES MARÍA MIREYA',
+        'Estado Programa': 'Activo',
+        Sexo: 'Femenino',
+        'Fecha de Nacimiento': '1961-01-10',
+        'Edad Actual': 65,
+        Sector: 'Urbano Curepto',
+        Ruralidad: 'Urbano',
+        'Dirección / Localidad': 'Curepto Centro',
+        Teléfono: '+56 9 8412 3301',
+        'Datos Pendientes': 'Completo',
       },
       {
-        fullName: 'MORALES DÍAZ JUANA ELENA',
-        rutMasked: '5.910.248-*',
-        age: 78,
-        sex: 'Femenino',
-        sectorName: 'Gualleco',
-        rurality: 'Rural',
+        'ID Paciente': '',
+        RUT: '5.910.248-*',
+        'Nombre Completo': 'MORALES DÍAZ JUANA ELENA',
+        'Estado Programa': 'Activo',
+        Sexo: 'Femenino',
+        'Fecha de Nacimiento': '1948-07-22',
+        'Edad Actual': 78,
+        Sector: 'Gualleco',
+        Ruralidad: 'Rural',
+        'Dirección / Localidad': 'Gualleco',
+        Teléfono: '+56 9 7120 4419',
+        'Datos Pendientes': 'Completo',
       },
       {
-        fullName: 'PEREZ DIAZ JUAN (NO EN TARJETERO)',
-        rutMasked: '12.345.678-*',
-        age: 58,
-        sex: 'Masculino',
-        sectorName: 'Urbano Curepto',
-        rurality: 'Urbano',
+        'ID Paciente': '',
+        RUT: '12.345.678-*',
+        'Nombre Completo': 'PEREZ DIAZ JUAN (NO EN TARJETERO)',
+        'Estado Programa': 'Activo',
+        Sexo: 'Masculino',
+        'Fecha de Nacimiento': '1968-03-14',
+        'Edad Actual': 58,
+        Sector: 'Urbano Curepto',
+        Ruralidad: 'Urbano',
+        'Dirección / Localidad': 'Curepto',
+        Teléfono: '+56 9 6550 1122',
+        'Datos Pendientes': 'Omitido si no está en Tarjetero',
       },
     ];
   };
@@ -567,6 +625,100 @@ export function ImportsQualityView({
       setImportError(err instanceof Error ? err.message : 'No fue posible descargar la plantilla segura.');
     } finally {
       setDownloadingDemoKind(null);
+    }
+  };
+
+  const patientMissingStats = useMemo(() => {
+    const active = patients.filter((p) => p.programStatus === 'Activo');
+    const isMissingSector = (p: Patient) =>
+      !p.sectorName || normalizeHeader(p.sectorName) === 'sin sector';
+    const isMissingBirth = (p: Patient) => !hasReliableBirthDate(p);
+    const isMissingPhone = (p: Patient) =>
+      !p.phoneMasked ||
+      normalizeHeader(p.phoneMasked) === 'sin telefono registrado' ||
+      normalizeHeader(p.phoneMasked) === 'sin telefono';
+
+    const getMissingLabels = (p: Patient): string[] => {
+      const missing: string[] = [];
+      if (isMissingSector(p)) missing.push('Sector');
+      if (isMissingBirth(p)) missing.push('Fecha Nac.');
+      if (isMissingPhone(p)) missing.push('Teléfono');
+      return missing;
+    };
+
+    const missingActive = active.filter((p) => getMissingLabels(p).length > 0);
+    return {
+      activeCount: active.length,
+      allCount: patients.length,
+      missingActiveCount: missingActive.length,
+      missingSectorCount: active.filter(isMissingSector).length,
+      missingBirthCount: active.filter(isMissingBirth).length,
+      missingPhoneCount: active.filter(isMissingPhone).length,
+      isMissingSector,
+      isMissingBirth,
+      isMissingPhone,
+      getMissingLabels,
+    };
+  }, [patients]);
+
+  const handleDownloadPatientsSheet = async (scope: 'missing' | 'active' | 'all' = patientsExportScope) => {
+    setImportError(null);
+    if (!roleDef.canExportNominal) {
+      setImportError('Su perfil actual no cuenta con permiso de exportación nominal para descargar la planilla de pacientes.');
+      return;
+    }
+    const baseList =
+      scope === 'all'
+        ? patients
+        : scope === 'active'
+        ? patients.filter((p) => p.programStatus === 'Activo')
+        : patients.filter(
+            (p) => p.programStatus === 'Activo' && patientMissingStats.getMissingLabels(p).length > 0
+          );
+
+    if (baseList.length === 0) {
+      setImportError(
+        scope === 'missing'
+          ? 'No hay pacientes activos con datos faltantes (Sector, Fecha de Nacimiento exacta o Teléfono).'
+          : 'No hay pacientes disponibles para descargar en el establecimiento seleccionado.'
+      );
+      return;
+    }
+
+    setDownloadingPatientsSheet(true);
+    try {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const exportRows = baseList.map((p) => {
+        const missing = patientMissingStats.getMissingLabels(p);
+        return {
+          'ID Paciente': p.id,
+          RUT: p.rutMasked,
+          'Nombre Completo': p.fullName,
+          'Estado Programa': p.programStatus,
+          Sexo: p.sex,
+          'Fecha de Nacimiento': patientMissingStats.isMissingBirth(p) ? '' : p.birthDate,
+          'Edad Actual': p.age,
+          Sector: patientMissingStats.isMissingSector(p) ? '' : p.sectorName,
+          Ruralidad: p.rurality,
+          'Dirección / Localidad': p.addressLocality || '',
+          Teléfono: patientMissingStats.isMissingPhone(p) ? '' : p.phoneMasked,
+          'Datos Pendientes': missing.length > 0 ? missing.join(', ') : 'Completo',
+        };
+      });
+      const suffix =
+        scope === 'missing' ? 'faltantes' : scope === 'active' ? 'activos' : 'todos';
+      await pscvApi.downloadServerXlsx({
+        filename: `planilla_pacientes_${suffix}_${todayIso}.xlsx`,
+        sheetName: 'Planilla Pacientes',
+        moduleName: 'Importaciones',
+        exportType: 'PLANILLA_PACIENTES_COMPLETAR',
+        rows: exportRows,
+        isTemplate: false,
+      });
+    } catch (err: unknown) {
+      setImportError(err instanceof Error ? err.message : 'No fue posible descargar la planilla de pacientes.');
+    } finally {
+      setDownloadingPatientsSheet(false);
     }
   };
 
@@ -696,9 +848,10 @@ export function ImportsQualityView({
           tf === 'sampledAt' ||
           tf === 'encounterDate' ||
           tf === 'lastDispensedAt' ||
-          tf === 'prescriptionExpiresAt'
+          tf === 'prescriptionExpiresAt' ||
+          tf === 'birthDate'
         ) {
-          val = parseFlexibleClinicalDate(val, String(val || '')) || '';
+          val = String(val ?? '').trim() ? parseFlexibleClinicalDate(val, '') || '' : '';
         }
         out[tf] = val;
       });
@@ -732,11 +885,7 @@ export function ImportsQualityView({
     if (importType === 'Atenciones longitudinales') {
       return Boolean(hasIdentity && String(r.encounterDate || '').trim() && String(r.summary || '').trim());
     }
-    return Boolean(
-      String(r.fullName || '').trim() &&
-        !Number.isNaN(Number(r.age)) &&
-        Number(r.age) >= 15
-    );
+    return hasIdentity;
   };
 
   const validationStats = useMemo(() => {
@@ -1179,6 +1328,17 @@ export function ImportsQualityView({
         description="Consolida múltiples planillas por paciente (RUT/Nombre) preservando trazabilidad histórica, signos vitales, exámenes, CIE-10 y fármacos"
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {roleDef.canExportNominal && (
+              <button
+                type="button"
+                disabled={downloadingPatientsSheet || patients.length === 0}
+                onClick={() => handleDownloadPatientsSheet(patientsExportScope)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/70 shadow-xs disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {downloadingPatientsSheet ? 'Generando planilla...' : 'Descargar Planilla Pacientes (.xlsx)'}
+              </button>
+            )}
             <button
               type="button"
               disabled={downloadingDemoKind !== null}
@@ -1344,6 +1504,74 @@ export function ImportsQualityView({
                 onChange={handleFileChange}
                 className="text-xs file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:bg-indigo-600 file:text-white file:text-xs file:font-medium hover:file:bg-indigo-700 cursor-pointer"
               />
+
+              {/* Planilla de Pacientes para Completar Datos (Sector, Fecha Nacimiento, Teléfono, Dirección) */}
+              <div className="mt-5 w-full rounded-2xl border border-emerald-200/90 dark:border-emerald-900/70 bg-white dark:bg-slate-900 p-4 text-left space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div>
+                    <div className="font-semibold text-sm text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                      <User className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      Planilla de Pacientes para Completar Datos (Sector, Fecha de Nacimiento, Teléfono)
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Descarga la nómina actual con las columnas listas para solicitar a SOME o equipos de sector que completen los campos vacíos. Al volver a subir el mismo archivo en <strong>Pacientes</strong>, solo se actualizan los campos completados sin borrar información existente.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <select
+                      aria-label="Alcance de la planilla de pacientes a descargar"
+                      value={patientsExportScope}
+                      onChange={(e) => setPatientsExportScope(e.target.value as 'missing' | 'active' | 'all')}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100"
+                    >
+                      <option value="missing">
+                        Solo con datos faltantes ({patientMissingStats.missingActiveCount})
+                      </option>
+                      <option value="active">
+                        Todos los activos bajo control ({patientMissingStats.activeCount})
+                      </option>
+                      <option value="all">
+                        Todos los registros ({patientMissingStats.allCount})
+                      </option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={
+                        downloadingPatientsSheet ||
+                        !roleDef.canExportNominal ||
+                        (patientsExportScope === 'missing'
+                          ? patientMissingStats.missingActiveCount === 0
+                          : patientsExportScope === 'active'
+                          ? patientMissingStats.activeCount === 0
+                          : patientMissingStats.allCount === 0)
+                      }
+                      onClick={() => handleDownloadPatientsSheet(patientsExportScope)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium disabled:opacity-50 shadow-xs whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {downloadingPatientsSheet ? 'Generando Excel...' : 'Descargar Planilla Pacientes (.xlsx)'}
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums">
+                    <span>
+                      Sin sector: <strong className="text-slate-900 dark:text-slate-100">{patientMissingStats.missingSectorCount}</strong>
+                    </span>
+                    <span>
+                      Sin fecha nac. exacta: <strong className="text-slate-900 dark:text-slate-100">{patientMissingStats.missingBirthCount}</strong>
+                    </span>
+                    <span>
+                      Sin teléfono: <strong className="text-slate-900 dark:text-slate-100">{patientMissingStats.missingPhoneCount}</strong>
+                    </span>
+                  </div>
+                  {!roleDef.canExportNominal && (
+                    <span className="text-amber-700 dark:text-amber-400 font-medium">
+                      Requiere permiso de exportación nominal para descargar la nómina.
+                    </span>
+                  )}
+                </div>
+              </div>
 
               <div className="mt-5 w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-left space-y-4">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -1772,11 +2000,13 @@ export function ImportsQualityView({
                         key={tf}
                         className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800"
                       >
-                        <span className="font-mono">{tf}</span>
+                        <span className={importType === 'Pacientes' ? 'font-medium text-slate-700 dark:text-slate-300 truncate' : 'font-mono'}>
+                          {importType === 'Pacientes' ? PACIENTES_FIELD_LABEL_MAP[tf] ?? tf : tf}
+                        </span>
                         <select
                           value={colMap[tf] || ''}
                           onChange={(e) => setColMap({ ...colMap, [tf]: e.target.value })}
-                          className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 max-w-[160px]"
+                          className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 max-w-[160px]"
                         >
                           <option value="">-- Sin asignar --</option>
                           {rawHeaders.map((h) => (

@@ -482,6 +482,8 @@ export type PatientProgramStatus =
   | 'Derivado nivel secundario'
   | 'Rechazo voluntario';
 
+export type BirthDateSource = 'exact_days' | 'manual' | 'estimated';
+
 export interface Patient {
   id: string;
   institutionId: string;
@@ -491,6 +493,7 @@ export interface Patient {
   rutMasked: string;
   fullName: string;
   birthDate: string;
+  birthDateSource?: BirthDateSource;
   age: number;
   sex: 'Femenino' | 'Masculino';
   rurality: 'Urbano' | 'Rural';

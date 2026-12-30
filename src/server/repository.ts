@@ -41,10 +41,12 @@ import {
   recomputePatientClinicalState,
 } from '../shared/rulesEngine';
 import { filterMinimizedRawFields } from '../shared/security';
+import { tryBackfillBirthDateFromCapturedColumns } from '../shared/birthDate';
 import {
   extractAllRawFields,
   hasDisplacedTarjeteroMarkers,
   normalizeHeader,
+  parseFlexibleClinicalDate,
   parseTarjeteroRow,
   realignTarjeteroRow,
 } from '../shared/tarjeteroParser';
@@ -171,9 +173,11 @@ function normalizeDatabaseState(parsed: DatabaseState): DatabaseState {
   });
   const defaultCut = parsed.defaultCutDate || '2026-12-02';
   const minimizeSensitive = parsed.privacyPolicy?.minimizeSensitiveExcelColumns ?? true;
-  parsed.patients = parsed.patients.map((patient) =>
-    repairPersistedShiftedTarjeteroPatient(patient, defaultCut, minimizeSensitive)
-  );
+  parsed.patients = parsed.patients.map((patient) => {
+    const repaired = repairPersistedShiftedTarjeteroPatient(patient, defaultCut, minimizeSensitive);
+    tryBackfillBirthDateFromCapturedColumns(repaired, parseFlexibleClinicalDate);
+    return repaired;
+  });
   return parsed;
 }
 

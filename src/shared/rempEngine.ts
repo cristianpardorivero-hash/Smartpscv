@@ -1,4 +1,5 @@
 import { Patient } from './types';
+import { resolveEffectiveAgeAtDate } from './birthDate';
 import { parseFlexibleClinicalDate, parseNumericCell } from './tarjeteroParser';
 
 /**
@@ -333,7 +334,8 @@ interface ExtractedRempSignals {
 
 function extractPatientRempSignals(patient: Patient, refDateMs: number): ExtractedRempSignals {
   const sexo: 'M' | 'F' = patient.sex === 'Masculino' ? 'M' : 'F';
-  const edad = Number.isFinite(patient.age) ? patient.age : 0;
+  const cutDateIso = new Date(refDateMs).toISOString().slice(0, 10);
+  const edad = resolveEffectiveAgeAtDate(patient, cutDateIso);
   const ageBandIndex = REMP_AGE_RANGES.findIndex((g) => edad >= g.min && edad <= g.max);
 
   // Equidad: Migrantes y Pueblos Originarios (Manual REM-P 2026 págs. 78, 81)

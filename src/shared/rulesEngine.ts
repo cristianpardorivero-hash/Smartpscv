@@ -1,3 +1,4 @@
+import { resolveEffectiveAgeAtDate } from './birthDate';
 import {
   AnalyteType,
   Appointment,
@@ -3049,8 +3050,11 @@ export function recomputePatientClinicalState(patient: Patient, cutDate: string)
   const scopedLabs = labs.filter((l) => l && l.sampledAt && l.sampledAt <= cutDate);
   const scopedEncounters = encounters.filter((e) => e && e.encounterDate && e.encounterDate <= cutDate);
 
+  const effectiveAge = resolveEffectiveAgeAtDate(patient, cutDate);
+
   const temporalView: Patient = {
     ...patient,
+    age: effectiveAge,
     diagnoses,
     vitals: scopedVitals.length > 0 ? scopedVitals : vitals,
     labs: scopedLabs.length > 0 ? scopedLabs : labs,
@@ -3070,7 +3074,7 @@ export function recomputePatientClinicalState(patient: Patient, cutDate: string)
 
   const lastContact = patient.lastContactAt.slice(0, 10);
   const daysSinceLastControl = Math.max(0, daysBetween(lastContact, cutDate));
-  const expectedControlGraceDays = getExpectedControlIntervalDays({ ...patient, cvRisk, htaCompensated, dm2Compensated }) + 30;
+  const expectedControlGraceDays = getExpectedControlIntervalDays({ ...patient, age: effectiveAge, cvRisk, htaCompensated, dm2Compensated }) + 30;
   const isMissedFollowUp =
     patient.programStatus === 'Activo' &&
     Boolean(
@@ -3081,6 +3085,7 @@ export function recomputePatientClinicalState(patient: Patient, cutDate: string)
 
   return {
     ...patient,
+    age: effectiveAge,
     renal,
     cvRisk,
     htaCompensated,

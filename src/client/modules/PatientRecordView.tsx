@@ -21,6 +21,7 @@ import {
   User,
   UserX,
 } from 'lucide-react';
+import { formatBirthDateDisplay, hasReliableBirthDate } from '../../shared/birthDate';
 import {
   computeExamValidity,
   computeNonHdlCholesterol,
@@ -652,6 +653,18 @@ export function PatientRecordView({
                 <span>·</span>
                 <span>{patient.age} años ({patient.sex})</span>
                 <span>·</span>
+                <span>
+                  F. Nac:{' '}
+                  <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                    {formatBirthDateDisplay(patient.birthDate)}
+                  </span>
+                  {!hasReliableBirthDate(patient) && !patient.isSynthetic && (
+                    <span className="ml-1 text-[11px] text-amber-600 dark:text-amber-400">
+                      (estimada)
+                    </span>
+                  )}
+                </span>
+                <span>·</span>
                 <span>Sector {patient.sectorName} ({patient.rurality})</span>
                 <span>·</span>
                 <span>Resp: {patient.responsibleName}</span>
@@ -1048,7 +1061,15 @@ export function PatientRecordView({
                     <div className="space-y-2">
                       <div><strong>Nombre Completo:</strong> {patient.fullName}</div>
                       <div><strong>Identificador Enmascarado:</strong> <span className="font-mono">{patient.rutMasked}</span></div>
-                      <div><strong>Fecha Nacimiento / Edad:</strong> {patient.birthDate} ({patient.age} años)</div>
+                      <div>
+                        <strong>Fecha Nacimiento / Edad:</strong>{' '}
+                        <span className="font-mono tabular-nums">{formatBirthDateDisplay(patient.birthDate)}</span> ({patient.age} años)
+                        {!hasReliableBirthDate(patient) && !patient.isSynthetic && (
+                          <span className="ml-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+                            (estimada)
+                          </span>
+                        )}
+                      </div>
                       <div><strong>Dirección / Localidad:</strong> {patient.addressLocality} ({patient.rurality})</div>
                       <div><strong>Teléfono Contacto:</strong> {patient.phoneMasked}</div>
                     </div>

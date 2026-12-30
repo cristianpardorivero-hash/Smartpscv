@@ -17,6 +17,7 @@ export function projectPatientForSome(patient: Patient): Patient {
     rutMasked: patient.rutMasked,
     fullName: patient.fullName,
     birthDate: patient.birthDate,
+    birthDateSource: patient.birthDateSource,
     age: patient.age,
     sex: patient.sex,
     rurality: patient.rurality,

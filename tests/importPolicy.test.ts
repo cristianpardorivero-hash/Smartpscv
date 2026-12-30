@@ -3,7 +3,15 @@ import { executeNominalImport, ImportPolicyError } from '../src/server/importPro
 import { buildCureptoSeedState } from '../src/server/seedCurepto';
 import { DEMO_DATASET_META, SISMAULE_DEMO_SEQUENCE } from '../src/shared/demoImportDatasets';
 import { canImportCreatePatients, canImportReplaceCohort } from '../src/shared/importPolicy';
-import { computeRemASummary } from '../src/shared/rulesEngine';
+import {
+  computeAgeAtDate,
+  deriveBirthDateFromAgeDays,
+  hasReliableBirthDate,
+  tryBackfillBirthDateFromCapturedColumns,
+} from '../src/shared/birthDate';
+import { computeRempOfficialMatrix } from '../src/shared/rempEngine';
+import { computeRemASummary, recomputePatientClinicalState } from '../src/shared/rulesEngine';
+import { parseFlexibleClinicalDate } from '../src/shared/tarjeteroParser';
 import {
   detectEnfermeriaHeaders,
   detectPieDiabeticoHeaders,
@@ -596,5 +604,169 @@ describe('Nominal Import Policy: Only Tarjetero Cardiovascular Creates Patients'
     expect(remARows.find((r) => r.id === 'rem-a-pie-tot')?.totalCount).toBe(8);
     expect(remARows.find((r) => r.id === 'rem-a-tarj-ing')?.totalCount).toBeGreaterThan(0);
   });
+
+  it('calcula birthDate una sola vez desde Edad Expresada en Días y evalúa cortes de edad (<80 / >=80) al día de corte', () => {
+    // 2026-06-10 minus 29220 days = 1946-06-10 (80th birthday on 2026-06-10)
+    expect(deriveBirthDateFromAgeDays('2026-06-10', 29220, 80)).toBe('1946-06-10');
+    // Guard against residual days (0..30) when ageYears is 80
+    expect(deriveBirthDateFromAgeDays('2026-06-10', 12, 80)).toBeNull();
+    expect(computeAgeAtDate('1946-06-10', '2026-06-09')).toBe(79);
+    expect(computeAgeAtDate('1946-06-10', '2026-06-10')).toBe(80);
+
+    const state = makeMinimalState();
+    const activeUser = state.users[0];
+
+    const firstRow = parseTarjeteroRow(
+      {
+        'F.Atención': '10/06/2026',
+        Paciente: '9123456 PEREZ ROJAS CARLOS',
+        Sexo: 'M',
+        'Edad Expresada en Años': 80,
+        'Edad Expresada en Días': 29220,
+        'Diagnostico 1 (CIE10)': 'I10X',
+        'Presión Arterial Sistólica': 144,
+        'Presión Arterial Diastólica': 82,
+        'Fecha Control': '10062026',
+      },
+      '2026-06-10',
+      0
+    );
+    expect(firstRow.derivedBirthDate).toBe('1946-06-10');
+
+    executeNominalImport({
+      state,
+      filename: 'tarjetero_1.xlsx',
+      importType: 'Tarjetero Cardiovascular',
+      rows: [firstRow],
+      institutionId: 'inst-curepto',
+      activeUser,
+      recomputePatientAndNeeds: () => {},
+    });
+
+    const p = state.patients[0];
+    expect(p.birthDate).toBe('1946-06-10');
+    expect(p.birthDateSource).toBe('exact_days');
+    expect(hasReliableBirthDate(p)).toBe(true);
+
+    // Segunda subida de Tarjetero con otro número de días NO sobreescribe el birthDate ya guardado
+    const secondRow = parseTarjeteroRow(
+      {
+        'F.Atención': '15/06/2026',
+        Paciente: '9123456 PEREZ ROJAS CARLOS',
+        Sexo: 'M',
+        'Edad Expresada en Años': 80,
+        'Edad Expresada en Días': 29250,
+        'Diagnostico 1 (CIE10)': 'I10X',
+      },
+      '2026-06-15',
+      0
+    );
+    executeNominalImport({
+      state,
+      filename: 'tarjetero_2.xlsx',
+      importType: 'Tarjetero Cardiovascular',
+      rows: [secondRow],
+      institutionId: 'inst-curepto',
+      activeUser,
+      recomputePatientAndNeeds: () => {},
+    });
+    expect(state.patients[0].birthDate).toBe('1946-06-10');
+    expect(state.patients[0].birthDateSource).toBe('exact_days');
+
+    // Al día previo al cumpleaños 80 (79 años), PA 144/82 está NO compensada (<140/90) y no entra en F28/F29
+    const before80 = recomputePatientClinicalState(p, '2026-06-09');
+    expect(before80.age).toBe(79);
+    expect(before80.htaCompensated).toBe('No compensado');
+    const remBefore = computeRempOfficialMatrix([before80], '2026-06-09');
+    expect(remBefore.rows.find((r) => r.excelRow === 28)?.totals[0]).toBe(0);
+    expect(remBefore.rows.find((r) => r.excelRow === 29)?.totals[0]).toBe(0);
+
+    // El día del cumpleaños 80 (80 años), PA 144/82 SÍ cumple meta (<150/90) y entra en F29
+    const at80 = recomputePatientClinicalState(p, '2026-06-10');
+    expect(at80.age).toBe(80);
+    expect(at80.htaCompensated).toBe('Compensado');
+    const remAt80 = computeRempOfficialMatrix([at80], '2026-06-10');
+    expect(remAt80.rows.find((r) => r.excelRow === 28)?.totals[0]).toBe(0);
+    expect(remAt80.rows.find((r) => r.excelRow === 29)?.totals[0]).toBe(1);
+
+    // Verifica backfill único desde capturedColumns cuando el paciente tenía fecha estimada
+    const legacyPatient = {
+      ...p,
+      birthDate: '1946-06-15',
+      birthDateSource: 'estimated' as const,
+      encounters: [],
+      capturedColumns: {
+        'F.Atención': { value: '10/06/2026', sourceFile: 'old.xlsx', updatedAt: '2026-06-10' },
+        'Edad Expresada en Años': { value: 80, sourceFile: 'old.xlsx', updatedAt: '2026-06-10' },
+        'Edad Expresada en Días': { value: 29220, sourceFile: 'old.xlsx', updatedAt: '2026-06-10' },
+      },
+    };
+    expect(tryBackfillBirthDateFromCapturedColumns(legacyPatient, parseFlexibleClinicalDate)).toBe(true);
+    expect(legacyPatient.birthDate).toBe('1946-06-10');
+    expect(legacyPatient.birthDateSource).toBe('exact_days');
+    expect(tryBackfillBirthDateFromCapturedColumns(legacyPatient, parseFlexibleClinicalDate)).toBe(false);
+  });
+
+  it('enriquece Sector, Fecha de Nacimiento y Teléfono al re-importar la Planilla de Pacientes sin borrar campos vacíos', () => {
+    const state = makeMinimalState();
+    const activeUser = state.users[0];
+
+    const tarjRow = parseTarjeteroRow(
+      {
+        'F.Atención': '01/12/2026',
+        Paciente: '7867396 SOTO REYES MARÍA MIREYA',
+        Sexo: 'F',
+        'Edad Expresada en Años': 65,
+        'Diagnostico 1 (CIE10)': 'I10X',
+      },
+      '2026-12-01',
+      0
+    );
+    executeNominalImport({
+      state,
+      filename: 'tarjetero.xlsx',
+      importType: 'Tarjetero Cardiovascular',
+      rows: [tarjRow],
+      institutionId: 'inst-curepto',
+      activeUser,
+      recomputePatientAndNeeds: () => {},
+    });
+
+    const target = state.patients[0];
+    expect(target.sectorName).toBe('Sin sector');
+    expect(target.birthDateSource).toBe('estimated');
+    expect(target.phoneMasked).toBe('Sin teléfono registrado');
+
+    const res = executeNominalImport({
+      state,
+      filename: 'planilla_pacientes_faltantes_2026-12-30.xlsx',
+      importType: 'Pacientes',
+      rows: [
+        {
+          patientId: target.id,
+          rutMasked: target.rutMasked,
+          fullName: target.fullName,
+          sectorName: 'Gualleco',
+          birthDate: '1961-02-18',
+          phoneMasked: '+56 9 8765 4321',
+          addressLocality: '',
+        },
+      ],
+      institutionId: 'inst-curepto',
+      activeUser,
+      recomputePatientAndNeeds: () => {},
+    });
+
+    expect(res.job.updatedCount).toBe(1);
+    expect(target.sectorName).toBe('Gualleco');
+    expect(target.sectorId).toBeTruthy();
+    expect(target.rurality).toBe('Rural');
+    expect(target.birthDate).toBe('1961-02-18');
+    expect(target.birthDateSource).toBe('manual');
+    expect(target.phoneMasked).toBe('+56 9 8765 4321');
+    // Campo vacío no borra localidad previa
+    expect(target.addressLocality).toBe('Hospital de Curepto');
+  });
 });
+
 
