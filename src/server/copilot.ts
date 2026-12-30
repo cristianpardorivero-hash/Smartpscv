@@ -86,20 +86,23 @@ export function buildDeterministicCohortCopilotResponse(params: {
       ? 'Todos los sectores'
       : params.state.sectors.find((s) => s.id === params.sectorId)?.name ?? params.sectorId;
 
-  const isPriorityOverview = /resumen prioritario|seguimiento integral/.test(qNorm);
+  const isPriorityOverview = /resumen prioritario|seguimiento integral|prioridades requieren/.test(qNorm);
   const isRedFlags =
     !isPriorityOverview &&
     /bandera.*roja|banderas|alerta.*critica|urgencia|emergencia|hiperkal|potasio.*6|180\/110|ulcera.*activa|\br01\b|\br02\b|\br03\b/.test(
       qNorm
     );
-  const isRenal = /renal|erc|vfge|vfg|rac|creatin|dialisis|nefro|trasplant/.test(qNorm);
-  const isSafety = /glibenclam|vildaglipt|seguridad|doble bloqueo|hiperkal|potasio|inercia|farmac|medicam|sraa|isglt2/.test(qNorm);
-  const isSector = /sector|territor|brecha.*sector|compara/.test(qNorm);
-  const isTrend = /evolucion|tendencia|meses|historic|curva/.test(qNorm);
-  const isRules = /regla|normativ|validaci|ges|guia|hearts|crm/.test(qNorm);
-  const isScreening = /pie|fondo.*ojo|retin|tamizaj|podolog/.test(qNorm);
-  const isTobacco = /tabac|fuma|ges 90|cesacion/.test(qNorm);
-  const isHtaDmLdl = /hta|presion|hipertens|dm2|diabet|hba1c|ldl|colesterol|compensac/.test(qNorm);
+  const isRenal = !isPriorityOverview && /renal|erc|vfge|vfg|rac|creatin|dialisis|nefro|trasplant/.test(qNorm);
+  const isSafety =
+    !isPriorityOverview &&
+    /glibenclam|vildaglipt|seguridad|doble bloqueo|hiperkal|potasio|inercia|farmac|medicam|sraa|isglt2/.test(qNorm);
+  const isSector = !isPriorityOverview && /sector|territor|brecha.*sector|compara/.test(qNorm);
+  const isTrend = !isPriorityOverview && /evolucion|tendencia|meses|historic|curva/.test(qNorm);
+  const isRules = !isPriorityOverview && /regla|normativ|validaci|ges|guia|hearts|crm/.test(qNorm);
+  const isScreening = !isPriorityOverview && /pie|fondo.*ojo|retin|tamizaj|podolog/.test(qNorm);
+  const isTobacco = !isPriorityOverview && /tabac|fuma|ges 90|cesacion/.test(qNorm);
+  const isHtaDmLdl =
+    !isPriorityOverview && /hta|presion|hipertens|dm2|diabet|hba1c|ldl|colesterol|compensac/.test(qNorm);
 
   const topRules = cohortEval.ruleCounts.slice(0, 5);
   const gesSummaryEntries = Object.entries(cohortEval.gesCounts).sort((a, b) => b[1] - a[1]);

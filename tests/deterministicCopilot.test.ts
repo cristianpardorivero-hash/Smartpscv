@@ -9,6 +9,7 @@ import {
   PSCV_HEARTS_GES_MOTOR_V3,
 } from '../src/shared/pscvDeterministicCopilot';
 import { buildDeterministicCohortCopilotResponse, queryPscvCopilot } from '../src/server/copilot';
+import { parseCopilotReport } from '../src/client/modules/copilotReportParser';
 import { buildCureptoSeedState } from '../src/server/seedCurepto';
 import { Patient } from '../src/shared/types';
 
@@ -395,5 +396,37 @@ describe('Motor Determinístico Local PSCV / HEARTS 2.0 / CRM / GES 2026 (v3.0.0
         process.env.OFFLINE_INTRANET_MODE = prevOffline;
       }
     }
+  });
+
+  it('enruta Resumen prioritario al informe integral y estructura métricas, severidades y acciones en el parser visual', () => {
+    const seed = buildCureptoSeedState();
+    const resp = buildDeterministicCohortCopilotResponse({
+      question: '¿Qué grupos, brechas de compensación y prioridades requieren seguimiento integral actualmente?',
+      state: seed,
+      institutionId: 'inst-curepto',
+      sectorId: 'ALL',
+      cutDate: '2026-12-29',
+    });
+
+    expect(resp.resumen).toContain('Priorización clínica determinística');
+    const parsed = parseCopilotReport(resp);
+    expect(parsed.scope?.establishment).toBe('Hospital de Curepto');
+    expect(parsed.scope?.evaluatedUsers).toBeGreaterThan(0);
+    expect(parsed.severity).not.toBeNull();
+    expect(parsed.metrics.length).toBeGreaterThanOrEqual(4);
+    expect(parsed.continuity).not.toBeNull();
+    expect(parsed.ruleFindings.length).toBeGreaterThan(0);
+    expect(parsed.actions.length).toBeGreaterThan(0);
+
+    // Verifica que también parsee comparaciones sectoriales en tabla estructurada
+    const sectorResp = buildDeterministicCohortCopilotResponse({
+      question: '¿Qué sector concentra mayores necesidades asistenciales y brechas?',
+      state: seed,
+      institutionId: 'inst-curepto',
+      sectorId: 'ALL',
+      cutDate: '2026-12-29',
+    });
+    const parsedSector = parseCopilotReport(sectorResp);
+    expect(parsedSector.sectorRows.length).toBeGreaterThan(0);
   });
 });

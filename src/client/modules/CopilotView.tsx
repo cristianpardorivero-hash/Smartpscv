@@ -2,12 +2,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   AlertOctagon,
+  AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
   Clock,
   Copy,
+  Download,
   Eye,
   FileSpreadsheet,
+  Info,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -17,6 +20,11 @@ import { pscvApi } from '../api';
 import { evaluatePatientsRedFlags } from '../../shared/pscvDeterministicCopilot';
 import { CopilotStructuredResponse, Patient, PrivacyGovernanceConfig, RoleDefinition } from '../../shared/types';
 import { ModuleHeader, SkeletonRows, Surface } from '../components/ui';
+import {
+  cleanDisplayRuleIds,
+  CopilotSeverity,
+  parseCopilotReport,
+} from './copilotReportParser';
 
 interface QuickTopic {
   id: string;
@@ -72,10 +80,6 @@ const QUICK_TOPICS: QuickTopic[] = [
   },
 ];
 
-function cleanDisplayRuleIds(text: string): string {
-  return text.replace(/\b(R\d{2})_[A-Z0-9_]+\b/g, '$1');
-}
-
 function buildCohortClipboardText(question: string, response: CopilotStructuredResponse): string {
   const lines = [
     `INFORME PSCV COPILOT (Corte ${response.fechaCorte})`,
@@ -93,6 +97,59 @@ function buildCohortClipboardText(question: string, response: CopilotStructuredR
     `Fuente normativa: ${response.fuenteNormativa}`,
   ];
   return lines.join('\n');
+}
+
+function getMetricBarClass(pct: number): string {
+  if (pct >= 70) return 'bg-emerald-600 dark:bg-emerald-400';
+  if (pct >= 45) return 'bg-amber-500 dark:bg-amber-400';
+  return 'bg-rose-600 dark:bg-rose-500';
+}
+
+function getMetricTextClass(pct: number): string {
+  if (pct >= 70) return 'text-emerald-700 dark:text-emerald-400';
+  if (pct >= 45) return 'text-amber-700 dark:text-amber-400';
+  return 'text-rose-700 dark:text-rose-400';
+}
+
+function getSeverityTextClass(sev: CopilotSeverity): string {
+  if (sev === 'CRITICA') return 'text-rose-700 dark:text-rose-400';
+  if (sev === 'ALTA') return 'text-amber-700 dark:text-amber-400';
+  if (sev === 'MEDIA') return 'text-indigo-700 dark:text-indigo-400';
+  if (sev === 'BAJA') return 'text-emerald-700 dark:text-emerald-400';
+  return 'text-slate-600 dark:text-slate-400';
+}
+
+function renderActionIcon(sev: CopilotSeverity, isGesReview: boolean) {
+  if (sev === 'CRITICA') {
+    return <AlertOctagon className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />;
+  }
+  if (sev === 'ALTA') {
+    return <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />;
+  }
+  if (isGesReview || sev === 'INFO') {
+    return <Info className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" aria-hidden="true" />;
+  }
+  return <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />;
+}
+
+function formatActionBody(text: string): React.ReactNode {
+  if (!text.includes('→')) return text;
+  const segments = text.split('→').map((s) => s.trim()).filter(Boolean);
+  if (segments.length <= 2) return text;
+  return (
+    <span className="inline">
+      {segments.map((seg, idx) => (
+        <React.Fragment key={idx}>
+          <span>{seg}</span>
+          {idx < segments.length - 1 && (
+            <span className="mx-1.5 text-slate-400 dark:text-slate-500 font-mono" aria-hidden="true">
+              →
+            </span>
+          )}
+        </React.Fragment>
+      ))}
+    </span>
+  );
 }
 
 export function CopilotView({
@@ -123,6 +180,8 @@ export function CopilotView({
   const [redFlagRuleFilter, setRedFlagRuleFilter] = useState<string>('ALL');
   const [exportingRedFlags, setExportingRedFlags] = useState(false);
   const [redFlagExportNotice, setRedFlagExportNotice] = useState<string | null>(null);
+  const [reportViewMode, setReportViewMode] = useState<'estructurada' | 'texto'>('estructurada');
+  const [findingSevFilter, setFindingSevFilter] = useState<'ALL' | CopilotSeverity>('ALL');
   const [history, setHistory] = useState<
     { id: string; topicLabel: string; question: string; timestamp: string; response: CopilotStructuredResponse }[]
   >([]);
@@ -226,6 +285,32 @@ export function CopilotView({
   const activeItem =
     history.find((h) => h.id === selectedHistoryId) ?? history[0] ?? null;
 
+  useEffect(() => {
+    setFindingSevFilter('ALL');
+  }, [activeItem?.id]);
+
+  const parsedReport = useMemo(
+    () => (activeItem ? parseCopilotReport(activeItem.response) : null),
+    [activeItem]
+  );
+
+  const visibleFindings = useMemo(() => {
+    if (!parsedReport) return [];
+    if (findingSevFilter === 'ALL') return parsedReport.ruleFindings;
+    return parsedReport.ruleFindings.filter((r) => r.severity === findingSevFilter);
+  }, [parsedReport, findingSevFilter]);
+
+  const visibleActions = useMemo(() => {
+    if (!parsedReport) return [];
+    if (findingSevFilter === 'ALL') return parsedReport.actions;
+    return parsedReport.actions.filter((a) => a.severity === findingSevFilter);
+  }, [parsedReport, findingSevFilter]);
+
+  const hasMultipleSeverities = useMemo(() => {
+    if (!parsedReport) return false;
+    return new Set(parsedReport.ruleFindings.map((r) => r.severity)).size > 1;
+  }, [parsedReport]);
+
   const showRedFlagsPanel =
     canShowNominalList &&
     (activeTopicId === 'banderas_rojas' ||
@@ -245,6 +330,20 @@ export function CopilotView({
     }
   };
 
+  const handleDownloadReport = () => {
+    if (!activeItem) return;
+    const text = buildCohortClipboardText(activeItem.question, activeItem.response);
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `informe_pscv_copilot_${activeItem.response.fechaCorte}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-5">
       <ModuleHeader
@@ -253,23 +352,33 @@ export function CopilotView({
         description={`Análisis determinístico local al corte ${cutDate} · 26 reglas MINSAL / HEARTS 2.0 / CRM / GES 2026 · Sin transferencia externa`}
         actions={
           activeItem && (
-            <button
-              type="button"
-              onClick={handleCopyReport}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {copiedId === activeItem.id ? (
-                <>
-                  <ClipboardCheck className="w-3.5 h-3.5" />
-                  <span>Informe copiado</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Copiar informe</span>
-                </>
-              )}
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadReport}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Descargar .txt</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyReport}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {copiedId === activeItem.id ? (
+                  <>
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    <span>Informe copiado</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copiar informe</span>
+                  </>
+                )}
+              </button>
+            </div>
           )
         }
       />
@@ -399,86 +508,566 @@ export function CopilotView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className={history.length > 1 ? 'lg:col-span-9 space-y-5' : 'lg:col-span-12 space-y-5'}>
             <Surface className="overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="min-w-0">
+              {/* Report Header */}
+              <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                     <span className="font-semibold text-indigo-700 dark:text-indigo-400">
                       {activeItem.topicLabel}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">Corte {activeItem.response.fechaCorte}</span>
+                    {parsedReport?.scope?.establishment && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{parsedReport.scope.establishment}</span>
+                      </>
+                    )}
+                    {parsedReport?.scope?.sector && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{parsedReport.scope.sector}</span>
+                      </>
+                    )}
                     <span aria-hidden="true">·</span>
                     <span className="font-mono tabular-nums">{activeItem.timestamp}</span>
                   </div>
-                  <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 dark:text-slate-100 mt-0.5">
+                  <h3 className="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-slate-100 tracking-tight text-balance">
                     {activeItem.question}
                   </h3>
                 </div>
-                {loading && (
-                  <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 shrink-0">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Actualizando</span>
-                  </span>
-                )}
-              </div>
 
-              <div className="p-5 space-y-5 text-xs">
-                {/* Executive Summary Prose */}
-                <p className="text-[13px] leading-relaxed text-slate-800 dark:text-slate-200">
-                  {cleanDisplayRuleIds(activeItem.response.resumen)}
-                </p>
-
-                {/* Two-Column Structured Breakdown */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-100 dark:border-slate-800">
-                  <div className="space-y-2.5">
-                    <h4 className="font-display font-bold text-xs text-slate-900 dark:text-slate-100">
-                      Indicadores y hallazgos evaluados
-                    </h4>
-                    <ul className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                      {activeItem.response.datosUtilizados.map((d, i) => (
-                        <li
-                          key={i}
-                          className="py-2 first:pt-0 text-xs text-slate-700 dark:text-slate-300 leading-relaxed tabular-nums"
-                        >
-                          {cleanDisplayRuleIds(d)}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <h4 className="font-display font-bold text-xs text-slate-900 dark:text-slate-100">
-                      Acciones sugeridas para evaluación del equipo
-                    </h4>
-                    <ul className="space-y-2.5">
-                      {activeItem.response.accionesSugeridas.map((a, i) => (
-                        <li
-                          key={i}
-                          className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed"
-                        >
-                          <CheckCircle2
-                            className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"
-                            aria-hidden="true"
-                          />
-                          <span>{cleanDisplayRuleIds(a)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-
-                {/* Quiet Normative Footer */}
-                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  <div>
-                    <strong className="text-slate-700 dark:text-slate-300">Fuente normativa: </strong>
-                    {activeItem.response.fuenteNormativa}
-                  </div>
-                  <div>
-                    <strong className="text-slate-700 dark:text-slate-300">Alcance: </strong>
-                    {activeItem.response.limitaciones}
+                <div className="flex items-center gap-3 shrink-0">
+                  {loading && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Actualizando</span>
+                    </span>
+                  )}
+                  <div
+                    className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[11px]"
+                    role="group"
+                    aria-label="Modo de visualización del informe"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setReportViewMode('estructurada')}
+                      className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                        reportViewMode === 'estructurada'
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      Estructurada
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReportViewMode('texto')}
+                      className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                        reportViewMode === 'texto'
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      Compacta
+                    </button>
                   </div>
                 </div>
               </div>
+
+              {reportViewMode === 'texto' || !parsedReport ? (
+                <div className="p-5 space-y-5 text-xs">
+                  <p className="text-[13px] leading-relaxed text-slate-800 dark:text-slate-200 max-w-4xl">
+                    {cleanDisplayRuleIds(activeItem.response.resumen)}
+                  </p>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-100 dark:border-slate-800">
+                    <div className="space-y-2.5">
+                      <h4 className="font-display font-bold text-xs text-slate-900 dark:text-slate-100">
+                        Indicadores y hallazgos evaluados
+                      </h4>
+                      <ul className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                        {activeItem.response.datosUtilizados.map((d, i) => (
+                          <li
+                            key={i}
+                            className="py-2 first:pt-0 text-xs text-slate-700 dark:text-slate-300 leading-relaxed tabular-nums"
+                          >
+                            {cleanDisplayRuleIds(d)}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <h4 className="font-display font-bold text-xs text-slate-900 dark:text-slate-100">
+                        Acciones sugeridas para evaluación del equipo
+                      </h4>
+                      <ul className="space-y-2.5">
+                        {activeItem.response.accionesSugeridas.map((a, i) => (
+                          <li
+                            key={i}
+                            className="flex items-start gap-2.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed"
+                          >
+                            <CheckCircle2
+                              className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
+                            <span>{cleanDisplayRuleIds(a)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    <div>
+                      <strong className="text-slate-700 dark:text-slate-300">Fuente normativa: </strong>
+                      {activeItem.response.fuenteNormativa}
+                    </div>
+                    <div>
+                      <strong className="text-slate-700 dark:text-slate-300">Alcance: </strong>
+                      {activeItem.response.limitaciones}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                  {/* Synthesis Prose + Compact Severity Strip */}
+                  <div className="px-5 py-4 space-y-4">
+                    <p className="text-[13px] leading-relaxed text-slate-700 dark:text-slate-200 max-w-5xl">
+                      {cleanDisplayRuleIds(activeItem.response.resumen)}
+                    </p>
+
+                    {(parsedReport.scope || parsedReport.severity) && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-6 gap-y-3 pt-3 border-t border-slate-100 dark:border-slate-800/80">
+                        {parsedReport.scope?.evaluatedUsers !== undefined && (
+                          <div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Cohorte evaluada
+                            </div>
+                            <div className="mt-0.5 flex items-baseline gap-1.5">
+                              <span className="font-display font-bold text-lg text-slate-900 dark:text-slate-50 tabular-nums">
+                                {parsedReport.scope.evaluatedUsers}
+                              </span>
+                              {parsedReport.scope.historicalUsers !== undefined && (
+                                <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                                  / {parsedReport.scope.historicalUsers}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        {parsedReport.severity && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFindingSevFilter((prev) => (prev === 'CRITICA' ? 'ALL' : 'CRITICA'))
+                              }
+                              className="text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded-md"
+                            >
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-rose-700 dark:group-hover:text-rose-400 transition-colors">
+                                Banderas rojas
+                              </div>
+                              <div className="mt-0.5 font-display font-bold text-lg text-rose-700 dark:text-rose-400 tabular-nums">
+                                {parsedReport.severity.urgentRedFlags}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFindingSevFilter((prev) => (prev === 'CRITICA' ? 'ALL' : 'CRITICA'))
+                              }
+                              className="text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 rounded-md"
+                            >
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-rose-700 dark:group-hover:text-rose-400 transition-colors">
+                                Alertas críticas
+                              </div>
+                              <div className="mt-0.5 font-display font-bold text-lg text-rose-700 dark:text-rose-400 tabular-nums">
+                                {parsedReport.severity.critica}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFindingSevFilter((prev) => (prev === 'ALTA' ? 'ALL' : 'ALTA'))
+                              }
+                              className="text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-md"
+                            >
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors">
+                                Alertas altas
+                              </div>
+                              <div className="mt-0.5 font-display font-bold text-lg text-amber-700 dark:text-amber-400 tabular-nums">
+                                {parsedReport.severity.alta}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFindingSevFilter((prev) => (prev === 'MEDIA' ? 'ALL' : 'MEDIA'))
+                              }
+                              className="text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-md"
+                            >
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-indigo-700 dark:group-hover:text-indigo-400 transition-colors">
+                                Alertas medias
+                              </div>
+                              <div className="mt-0.5 font-display font-bold text-lg text-indigo-700 dark:text-indigo-400 tabular-nums">
+                                {parsedReport.severity.media}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFindingSevFilter((prev) => (prev === 'BAJA' ? 'ALL' : 'BAJA'))
+                              }
+                              className="text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-md"
+                            >
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors">
+                                Preventivas
+                              </div>
+                              <div className="mt-0.5 font-display font-bold text-lg text-emerald-700 dark:text-emerald-400 tabular-nums">
+                                {parsedReport.severity.baja}
+                              </div>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Clinical KPI Progress Strip */}
+                  {(parsedReport.metrics.length > 0 || parsedReport.continuity) && (
+                    <div className="px-5 py-4 bg-slate-50/45 dark:bg-slate-950/30 space-y-3">
+                      {parsedReport.metrics.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-4">
+                          {parsedReport.metrics.map((m) => (
+                            <div key={m.label} className="space-y-1.5 min-w-0">
+                              <div className="flex items-baseline justify-between gap-2">
+                                <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate">
+                                  {m.label}
+                                </span>
+                                <div className="flex items-baseline gap-1.5 shrink-0 font-mono tabular-nums">
+                                  <span className={`font-bold text-sm ${getMetricTextClass(m.pct)}`}>
+                                    {m.pct}%
+                                  </span>
+                                  {m.fraction && (
+                                    <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                                      {m.fraction}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${getMetricBarClass(m.pct)}`}
+                                  style={{ width: `${Math.max(m.pct > 0 ? 3 : 0, Math.min(100, m.pct))}%` }}
+                                />
+                              </div>
+                              {m.note && (
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                  {m.note}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {parsedReport.continuity && (
+                        <div
+                          className={`flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-slate-600 dark:text-slate-400 ${
+                            parsedReport.metrics.length > 0
+                              ? 'pt-3 border-t border-slate-200/70 dark:border-slate-800'
+                              : ''
+                          }`}
+                        >
+                          <span className="font-semibold text-slate-700 dark:text-slate-300">
+                            Continuidad del cuidado:
+                          </span>
+                          <span className="tabular-nums">
+                            <strong className="font-mono text-rose-700 dark:text-rose-400">
+                              {parsedReport.continuity.missedPatients}
+                            </strong>{' '}
+                            inasistentes ({parsedReport.continuity.missedPct}%)
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">
+                            <strong className="font-mono text-amber-700 dark:text-amber-400">
+                              {parsedReport.continuity.inRescue}
+                            </strong>{' '}
+                            en rescate
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">
+                            <strong className="font-mono text-slate-900 dark:text-slate-100">
+                              {parsedReport.continuity.openNeeds}
+                            </strong>{' '}
+                            necesidades abiertas
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Structured Sector Table (Sectores y brechas) */}
+                  {parsedReport.sectorRows.length > 0 && (
+                    <div className="px-5 py-4 space-y-2.5">
+                      <h4 className="font-display font-bold text-xs text-slate-900 dark:text-slate-100">
+                        Comparación territorial por sector
+                      </h4>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+                              <th className="py-2 pr-3 font-medium">Sector</th>
+                              <th className="py-2 px-3 text-right font-medium">Activos</th>
+                              <th className="py-2 px-3 text-right font-medium">HTA</th>
+                              <th className="py-2 px-3 text-right font-medium">DM2</th>
+                              <th className="py-2 px-3 text-right font-medium">Renal</th>
+                              <th className="py-2 pl-3 text-right font-medium">Inasistentes</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                            {parsedReport.sectorRows.map((row) => (
+                              <tr key={row.sector} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                <td className="py-2 pr-3 font-medium text-slate-900 dark:text-slate-100">
+                                  {row.sector}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                                  {row.active}
+                                </td>
+                                <td className={`py-2 px-3 text-right font-mono font-semibold tabular-nums ${getMetricTextClass(row.htaPct)}`}>
+                                  {row.htaPct}%
+                                </td>
+                                <td className={`py-2 px-3 text-right font-mono font-semibold tabular-nums ${getMetricTextClass(row.dm2Pct)}`}>
+                                  {row.dm2Pct}%
+                                </td>
+                                <td className={`py-2 px-3 text-right font-mono font-semibold tabular-nums ${getMetricTextClass(row.renalPct)}`}>
+                                  {row.renalPct}%
+                                </td>
+                                <td className={`py-2 pl-3 text-right font-mono font-semibold tabular-nums ${row.missed > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                                  {row.missed}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Structured Trend Table (Evolución mensual) */}
+                  {parsedReport.trendRows.length > 0 && (
+                    <div className="px-5 py-4 space-y-2.5">
+                      <h4 className="font-display font-bold text-xs text-slate-900 dark:text-slate-100">
+                        Evolución histórica mensual
+                      </h4>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+                              <th className="py-2 pr-3 font-medium">Mes</th>
+                              <th className="py-2 px-3 text-right font-medium">Activos</th>
+                              <th className="py-2 px-3 text-right font-medium">HTA compensada</th>
+                              <th className="py-2 pl-3 text-right font-medium">DM2 compensada</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                            {parsedReport.trendRows.map((row) => (
+                              <tr key={row.month} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                <td className="py-2 pr-3 font-mono font-medium text-slate-900 dark:text-slate-100">
+                                  {row.month}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                                  {row.activeCount}
+                                </td>
+                                <td className={`py-2 px-3 text-right font-mono font-semibold tabular-nums ${getMetricTextClass(row.htaPct)}`}>
+                                  {row.htaPct}%
+                                </td>
+                                <td className={`py-2 pl-3 text-right font-mono font-semibold tabular-nums ${getMetricTextClass(row.dm2Pct)}`}>
+                                  {row.dm2Pct}%
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Two-Column Actionable Findings & Prioritized Actions */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-100 dark:divide-slate-800">
+                    {/* Left: Rule Findings */}
+                    <div className="lg:col-span-5 px-5 py-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="font-display font-bold text-xs text-slate-900 dark:text-slate-100">
+                          Hallazgos por regla
+                          {parsedReport.ruleFindings.length > 0 && (
+                            <span className="ml-1.5 font-mono font-normal text-slate-400 tabular-nums">
+                              ({visibleFindings.length})
+                            </span>
+                          )}
+                        </h4>
+                        {hasMultipleSeverities && (
+                          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px]">
+                            {(['ALL', 'CRITICA', 'ALTA', 'MEDIA'] as const).map((sev) => (
+                              <button
+                                key={sev}
+                                type="button"
+                                onClick={() => setFindingSevFilter(sev)}
+                                className={`px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+                                  findingSevFilter === sev
+                                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                                }`}
+                              >
+                                {sev === 'ALL'
+                                  ? 'Todas'
+                                  : sev === 'CRITICA'
+                                  ? 'Críticas'
+                                  : sev === 'ALTA'
+                                  ? 'Altas'
+                                  : 'Medias'}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {visibleFindings.length > 0 ? (
+                        <ul className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                          {visibleFindings.map((rf, idx) => (
+                            <li key={`${rf.code}-${idx}`} className="py-2.5 first:pt-0 space-y-0.5">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-x-1.5 text-[11px]">
+                                    <span className={`font-mono font-semibold ${getSeverityTextClass(rf.severity)}`}>
+                                      {rf.code}
+                                    </span>
+                                    <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+                                    <span className={`font-medium ${getSeverityTextClass(rf.severity)}`}>
+                                      {rf.severityLabel}
+                                    </span>
+                                  </div>
+                                  <div className="text-xs font-medium text-slate-800 dark:text-slate-200 mt-0.5 leading-snug">
+                                    {rf.category}
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100 tabular-nums leading-tight">
+                                    {rf.count}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400">
+                                    {rf.count === 1 ? 'usuario' : 'usuarios'}
+                                  </div>
+                                </div>
+                              </div>
+                              {rf.reference && (
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                                  {rf.reference}
+                                </div>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : parsedReport.otherNotes.length === 0 && parsedReport.gesSummary.length === 0 ? (
+                        <div className="text-xs text-slate-500 dark:text-slate-400 py-2">
+                          {findingSevFilter === 'ALL'
+                            ? 'Sin activaciones de reglas individuales para esta consulta.'
+                            : 'Sin hallazgos en esta severidad.'}
+                        </div>
+                      ) : null}
+
+                      {parsedReport.gesSummary.length > 0 && (
+                        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                          <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                            Garantías GES 2026 detectadas
+                          </div>
+                          <div className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed tabular-nums">
+                            {parsedReport.gesSummary.join(' · ')}
+                          </div>
+                        </div>
+                      )}
+
+                      {parsedReport.otherNotes.length > 0 && (
+                        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                          {parsedReport.otherNotes.map((note, idx) => (
+                            <p key={idx} className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                              {note}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right: Prioritized Actions */}
+                    <div className="lg:col-span-7 px-5 py-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="font-display font-bold text-xs text-slate-900 dark:text-slate-100">
+                          Acciones sugeridas para evaluación del equipo
+                        </h4>
+                        {findingSevFilter !== 'ALL' && (
+                          <button
+                            type="button"
+                            onClick={() => setFindingSevFilter('ALL')}
+                            className="text-[11px] font-medium text-indigo-700 dark:text-indigo-400 hover:underline cursor-pointer"
+                          >
+                            Ver todas
+                          </button>
+                        )}
+                      </div>
+
+                      {visibleActions.length > 0 ? (
+                        <ul className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                          {visibleActions.map((act, i) => (
+                            <li key={i} className="py-3 first:pt-0 flex items-start gap-3">
+                              {renderActionIcon(act.severity, act.isGesReview)}
+                              <div className="min-w-0 space-y-0.5 flex-1">
+                                {(act.ruleCode || act.caseLabel) && (
+                                  <div className="flex flex-wrap items-center gap-x-1.5 text-[11px]">
+                                    {act.ruleCode && (
+                                      <span className={`font-mono font-semibold ${getSeverityTextClass(act.severity)}`}>
+                                        {act.ruleCode}
+                                      </span>
+                                    )}
+                                    {act.ruleCode && act.caseLabel && (
+                                      <span className="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
+                                    )}
+                                    {act.caseLabel && (
+                                      <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                                        {act.caseLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                                  {formatActionBody(act.body)}
+                                </p>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div className="text-xs text-slate-500 dark:text-slate-400 py-2">
+                          Sin acciones filtradas para esta severidad.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Quiet Normative Footer */}
+                  <div className="px-5 py-3.5 bg-slate-50/40 dark:bg-slate-950/25 space-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    <div>
+                      <strong className="text-slate-700 dark:text-slate-300">Fuente normativa: </strong>
+                      {activeItem.response.fuenteNormativa}
+                    </div>
+                    <div>
+                      <strong className="text-slate-700 dark:text-slate-300">Alcance: </strong>
+                      {activeItem.response.limitaciones}
+                    </div>
+                  </div>
+                </div>
+              )}
             </Surface>
           </div>
 
