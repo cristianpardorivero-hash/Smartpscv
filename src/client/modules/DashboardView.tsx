@@ -39,6 +39,7 @@ import {
   CvCompensationQuickFilter,
   evaluateTargetStatus,
 } from '../../shared/rulesEngine';
+import { computeRempOfficialMatrix } from '../../shared/rempEngine';
 import {
   canManageInstitutionalTargets,
   resolveScopedTargets,
@@ -220,6 +221,7 @@ export function DashboardView({
 }) {
   const [activeTab, setActiveTab] = useState<DashboardTab>('resumen');
   const [cvQuickFilter, setCvQuickFilter] = useState<CvCompensationQuickFilter>('ALL');
+  const [metricBasis, setMetricBasis] = useState<'REMP' | 'ACTIVA'>('REMP');
   const [mapLayer, setMapLayer] = useState<MapLayerKey>('htaPct');
   const [selectedSector, setSelectedSector] = useState<string>('');
   const [trendHorizon, setTrendHorizon] = useState<6 | 12 | 24>(12);
@@ -353,13 +355,60 @@ export function DashboardView({
 
   const kdigoGrid = useMemo(() => computeKdigoMatrix(scopedPatients), [scopedPatients]);
 
+  const rempMatrix = useMemo(
+    () => computeRempOfficialMatrix(scopedPatients, cutDate),
+    [scopedPatients, cutDate]
+  );
+
+  const rempStats = useMemo(() => {
+    const byRow = new Map<number, (typeof rempMatrix.rows)[number]>();
+    for (const r of rempMatrix.rows) byRow.set(r.excelRow, r);
+    const uniqueCount = (...excelRows: number[]) => {
+      const seen = new Set<string>();
+      for (const num of excelRows) {
+        for (const p of byRow.get(num)?.totalPatients ?? []) seen.add(p.id);
+      }
+      return seen.size;
+    };
+    const roundPct = (num: number, den: number) =>
+      den <= 0 ? 0 : Math.round((num / den) * 1000) / 10;
+
+    const r12 = byRow.get(12);
+    const r16 = byRow.get(16);
+    const r17 = byRow.get(17);
+
+    const totalPscv = r12?.totals[0] ?? 0;
+    const male = r12?.totals[1] ?? 0;
+    const female = r12?.totals[2] ?? 0;
+
+    const htaDen = r16?.totals[0] ?? 0;
+    const htaNum = uniqueCount(28, 29);
+    const dm2Den = r17?.totals[0] ?? 0;
+    const dm2Num = uniqueCount(30, 31);
+
+    return {
+      totalPscv,
+      male,
+      female,
+      abandonedCount: rempMatrix.auditHighlights.abandonedOver11m29dCount,
+      dm1ExcludedCount: rempMatrix.auditHighlights.dm1ExcludedFromDm2Count,
+      hta: { num: htaNum, den: htaDen, pct: roundPct(htaNum, htaDen) },
+      dm2: { num: dm2Num, den: dm2Den, pct: roundPct(dm2Num, dm2Den) },
+      htaExcluded: Math.max(0, metrics.hta.den - htaDen),
+      dm2Excluded: Math.max(0, metrics.dm2.den - dm2Den),
+    };
+  }, [rempMatrix, metrics.hta.den, metrics.dm2.den]);
+
+  const displayHta = metricBasis === 'REMP' ? rempStats.hta : metrics.hta;
+  const displayDm2 = metricBasis === 'REMP' ? rempStats.dm2 : metrics.dm2;
+
   const htaEval = useMemo(
-    () => evaluateTargetStatus(metrics.hta.pct, 'COMP_HTA', scopedTargets),
-    [metrics.hta.pct, scopedTargets]
+    () => evaluateTargetStatus(displayHta.pct, 'COMP_HTA', scopedTargets),
+    [displayHta.pct, scopedTargets]
   );
   const dm2Eval = useMemo(
-    () => evaluateTargetStatus(metrics.dm2.pct, 'COMP_DM2', scopedTargets),
-    [metrics.dm2.pct, scopedTargets]
+    () => evaluateTargetStatus(displayDm2.pct, 'COMP_DM2', scopedTargets),
+    [displayDm2.pct, scopedTargets]
   );
   const renalEval = useMemo(
     () => evaluateTargetStatus(metrics.renalCoverage.pct, 'TAM_RENAL', scopedTargets),
@@ -460,9 +509,17 @@ export function DashboardView({
   }, [metrics.sectorComparison]);
 
   const coverageBars = [
-    { label: 'Compensación HTA', pct: metrics.hta.pct, evalResult: htaEval },
+    {
+      label: metricBasis === 'REMP' ? 'Compensación HTA (REM-P F16)' : 'Compensación HTA (Activa)',
+      pct: displayHta.pct,
+      evalResult: htaEval,
+    },
     { label: 'Tamizaje Renal (VFGe+RAC)', pct: metrics.renalCoverage.pct, evalResult: renalEval },
-    { label: 'Compensación DM2 (HbA1c)', pct: metrics.dm2.pct, evalResult: dm2Eval },
+    {
+      label: metricBasis === 'REMP' ? 'Compensación DM2 (REM-P F17)' : 'Compensación DM2 (Activa)',
+      pct: displayDm2.pct,
+      evalResult: dm2Eval,
+    },
     { label: 'Evaluación Pie Diabético', pct: metrics.footCoverage.pct, evalResult: footEval },
     { label: 'Tamizaje Retinopatía', pct: metrics.retinalCoverage.pct, evalResult: retinalEval },
   ];
@@ -571,31 +628,71 @@ export function DashboardView({
             </div>
           </div>
 
-          {cvQuickFilter !== 'ALL' && (
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() =>
-                  onDrilldownPatients({
-                    label: activeQuickMeta.label,
-                    cvQuickStatus: cvQuickFilter,
-                  })
-                }
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-rose-600 text-white text-xs font-medium hover:bg-slate-800 dark:hover:bg-rose-700 transition-colors whitespace-nowrap shrink-0"
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                Base metas:
+              </span>
+              <div
+                className="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100/90 dark:bg-slate-950/80 border border-slate-200/70 dark:border-slate-800"
+                role="group"
+                aria-label="Base de cálculo para indicadores y metas"
               >
-                <span>Ver nómina ({quickFilterCounts[cvQuickFilter]})</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setCvQuickFilter('ALL')}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>Limpiar</span>
-              </button>
+                <button
+                  type="button"
+                  aria-pressed={metricBasis === 'REMP'}
+                  onClick={() => setMetricBasis('REMP')}
+                  title="Usa denominador oficial REM-P4 (F12, F16, F17; excluye abandono >11m 29d y DM1 pura en DM2)"
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    metricBasis === 'REMP'
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Base REM-P
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={metricBasis === 'ACTIVA'}
+                  onClick={() => setMetricBasis('ACTIVA')}
+                  title="Incluye a toda la población marcada como Activa (incluyendo controles vencidos >11m 29d)"
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    metricBasis === 'ACTIVA'
+                      ? 'bg-slate-900 dark:bg-rose-600 text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Cohorte activa
+                </button>
+              </div>
             </div>
-          )}
+
+            {cvQuickFilter !== 'ALL' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onDrilldownPatients({
+                      label: activeQuickMeta.label,
+                      cvQuickStatus: cvQuickFilter,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-rose-600 text-white text-xs font-medium hover:bg-slate-800 dark:hover:bg-rose-700 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>Ver nómina ({quickFilterCounts[cvQuickFilter]})</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCvQuickFilter('ALL')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Limpiar</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {cvQuickFilter !== 'ALL' && (
@@ -638,26 +735,64 @@ export function DashboardView({
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
             <div className="xl:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
               <KpiCard
-                title={cvQuickFilter === 'ALL' ? 'Población Bajo Control' : `Cohorte: ${activeQuickMeta.shortLabel}`}
-                value={`${activeUnderControlPct}%`}
+                title={
+                  cvQuickFilter !== 'ALL'
+                    ? `Cohorte: ${activeQuickMeta.shortLabel}`
+                    : metricBasis === 'REMP'
+                    ? 'Población Bajo Control · REM-P'
+                    : 'Población Bajo Control · Activa'
+                }
+                value={
+                  cvQuickFilter !== 'ALL'
+                    ? `${activeUnderControlPct}%`
+                    : metricBasis === 'REMP'
+                    ? `${rempStats.totalPscv.toLocaleString('es-CL')}`
+                    : `${metrics.activeUnderControl.toLocaleString('es-CL')}`
+                }
                 subValue={
-                  cvQuickFilter === 'ALL'
-                    ? `${metrics.activeUnderControl}/${metrics.totalHistorical}`
-                    : `${metrics.activeUnderControl}/${quickFilterCounts.ALL}`
+                  cvQuickFilter !== 'ALL'
+                    ? `${metrics.activeUnderControl}/${quickFilterCounts.ALL}`
+                    : metricBasis === 'REMP'
+                    ? 'F12 oficial'
+                    : `de ${metrics.totalHistorical} reg.`
                 }
-                rightMeta={`Corte ${cutDate}`}
+                rightMeta={
+                  cvQuickFilter === 'ALL' && metricBasis === 'REMP'
+                    ? `${metrics.totalHistorical} reg.`
+                    : `Corte ${cutDate}`
+                }
                 deltaLabel={
-                  cvQuickFilter === 'ALL'
-                    ? `${metrics.activeUnderControl} activos en PSCV/ECICEP`
-                    : `Del total de ${quickFilterCounts.ALL} activos bajo control`
+                  cvQuickFilter !== 'ALL'
+                    ? `De ${quickFilterCounts.ALL} activos`
+                    : metricBasis === 'REMP'
+                    ? rempStats.abandonedCount > 0
+                      ? `${rempStats.abandonedCount} excl. >11m29d`
+                      : `H ${rempStats.male} · M ${rempStats.female}`
+                    : rempStats.abandonedCount > 0
+                    ? `${rempStats.abandonedCount} >11m29d incl.`
+                    : 'Activos PSCV'
                 }
-                positiveDelta={cvQuickFilter !== 'ALTA_SOSPECHA'}
-                progressPct={activeUnderControlPct}
+                positiveDelta={
+                  cvQuickFilter === 'ALTA_SOSPECHA'
+                    ? false
+                    : metricBasis === 'REMP'
+                    ? rempStats.abandonedCount === 0
+                    : true
+                }
+                progressPct={
+                  cvQuickFilter !== 'ALL'
+                    ? activeUnderControlPct
+                    : metricBasis === 'REMP'
+                    ? Math.round((rempStats.totalPscv / Math.max(1, metrics.activeUnderControl)) * 1000) / 10
+                    : activeUnderControlPct
+                }
                 tone={
                   cvQuickFilter === 'ALTA_SOSPECHA'
                     ? 'danger'
                     : cvQuickFilter === 'EN_SEGUIMIENTO'
                     ? 'warning'
+                    : metricBasis === 'REMP'
+                    ? 'info'
                     : 'success'
                 }
                 statusLabel={cvQuickFilter === 'ALL' ? 'Activos bajo control' : activeQuickMeta.label}
@@ -671,17 +806,23 @@ export function DashboardView({
                 }
               />
               <KpiCard
-                title="Compensación HTA"
-                value={`${metrics.hta.pct}%`}
-                subValue={`${metrics.hta.num}/${metrics.hta.den}`}
+                title={metricBasis === 'REMP' ? 'Compensación HTA · REM-P' : 'Compensación HTA · Activa'}
+                value={`${displayHta.pct}%`}
+                subValue={
+                  metricBasis === 'REMP'
+                    ? `${displayHta.num}/${displayHta.den} · F16`
+                    : `${displayHta.num}/${displayHta.den}`
+                }
                 rightMeta={htaEval.targetPercent ? `Meta ${htaEval.targetPercent}%` : undefined}
                 deltaLabel={
                   htaEval.gapPercent !== null
-                    ? `${htaEval.gapPercent >= 0 ? '+' : ''}${htaEval.gapPercent}% vs meta`
+                    ? metricBasis === 'REMP' && rempStats.htaExcluded > 0
+                      ? `${htaEval.gapPercent >= 0 ? '+' : ''}${htaEval.gapPercent}% · ${rempStats.htaExcluded} excl.`
+                      : `${htaEval.gapPercent >= 0 ? '+' : ''}${htaEval.gapPercent}% vs meta`
                     : 'Criterio PSCV vigente'
                 }
                 positiveDelta={(htaEval.gapPercent ?? 0) >= 0}
-                progressPct={metrics.hta.pct}
+                progressPct={displayHta.pct}
                 tone={toneForTargetEval(htaEval.status)}
                 statusLabel={htaEval.status}
                 icon={<HeartPulse className="w-3.5 h-3.5" />}
@@ -698,7 +839,7 @@ export function DashboardView({
                 value={`${metrics.careDemand.pendingNeedsPatients}`}
                 subValue={`${openNeedsPatientsPct}% act.`}
                 rightMeta={`${metrics.careDemand.totalOpenNeeds} abiertas`}
-                deltaLabel={`${metrics.careDemand.scheduledAppointments} citas programadas`}
+                deltaLabel={`${metrics.careDemand.scheduledAppointments} citas prog.`}
                 positiveDelta={metrics.careDemand.totalOpenNeeds === 0}
                 progressPct={Math.min(100, openNeedsPatientsPct)}
                 tone={metrics.careDemand.totalOpenNeeds > 0 ? 'warning' : 'success'}
@@ -707,17 +848,23 @@ export function DashboardView({
                 onClick={() => onNavigateModule('prioridades')}
               />
               <KpiCard
-                title="Compensación DM2"
-                value={`${metrics.dm2.pct}%`}
-                subValue={`${metrics.dm2.num}/${metrics.dm2.den}`}
+                title={metricBasis === 'REMP' ? 'Compensación DM2 · REM-P' : 'Compensación DM2 · Activa'}
+                value={`${displayDm2.pct}%`}
+                subValue={
+                  metricBasis === 'REMP'
+                    ? `${displayDm2.num}/${displayDm2.den} · F17`
+                    : `${displayDm2.num}/${displayDm2.den}`
+                }
                 rightMeta={dm2Eval.targetPercent ? `Meta ${dm2Eval.targetPercent}%` : undefined}
                 deltaLabel={
                   dm2Eval.gapPercent !== null
-                    ? `${dm2Eval.gapPercent >= 0 ? '+' : ''}${dm2Eval.gapPercent}% vs meta`
+                    ? metricBasis === 'REMP' && rempStats.dm2Excluded > 0
+                      ? `${dm2Eval.gapPercent >= 0 ? '+' : ''}${dm2Eval.gapPercent}% · ${rempStats.dm2Excluded} excl.`
+                      : `${dm2Eval.gapPercent >= 0 ? '+' : ''}${dm2Eval.gapPercent}% vs meta`
                     : 'HbA1c según edad'
                 }
                 positiveDelta={(dm2Eval.gapPercent ?? 0) >= 0}
-                progressPct={metrics.dm2.pct}
+                progressPct={displayDm2.pct}
                 tone={toneForTargetEval(dm2Eval.status)}
                 statusLabel={dm2Eval.status}
                 icon={<Droplets className="w-3.5 h-3.5" />}
@@ -983,7 +1130,7 @@ export function DashboardView({
                         Tendencia HTA Mensual
                       </h4>
                       <div className="text-lg font-semibold font-display text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                        {metrics.hta.pct}%
+                        {displayHta.pct}%
                         <span
                           className={`ml-1.5 text-[11px] font-medium ${
                             htaDeltaMonth >= 0 ? 'text-indigo-600' : 'text-rose-600'
@@ -2279,8 +2426,8 @@ export function DashboardView({
         roleDef={roleDef}
         defaultPeriodYear={defaultPeriodYear}
         currentActuals={{
-          COMP_HTA: metrics.hta.pct,
-          COMP_DM2: metrics.dm2.pct,
+          COMP_HTA: displayHta.pct,
+          COMP_DM2: displayDm2.pct,
           TAM_RENAL: metrics.renalCoverage.pct,
           EVAL_PIE: metrics.footCoverage.pct,
           TAM_RETINO: metrics.retinalCoverage.pct,

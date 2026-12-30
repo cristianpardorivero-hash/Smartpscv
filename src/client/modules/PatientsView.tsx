@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { ClinicalNeed, Patient, RoleDefinition } from '../../shared/types';
+import { matchesRutSearch } from '../../shared/rut';
 import {
   classifyPatientCvStatus,
   CvCompensationQuickFilter,
@@ -360,8 +361,8 @@ export function PatientsView({
       if (
         q &&
         !p.fullName.toLowerCase().includes(q) &&
-        !p.rutMasked.toLowerCase().includes(q) &&
-        !p.externalEhrId.toLowerCase().includes(q)
+        !matchesRutSearch(p.rutMasked, q) &&
+        !matchesRutSearch(p.externalEhrId, q)
       ) {
         return false;
       }

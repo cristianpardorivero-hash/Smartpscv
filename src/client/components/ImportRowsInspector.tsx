@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { SismauleDemoImportKind } from '../../shared/demoImportDatasets';
 import { canImportCreatePatients, findPatientByNominalIdentity } from '../../shared/importPolicy';
+import { matchesRutSearch } from '../../shared/rut';
 import {
   normalizeHeader,
   ParsedEnfermeriaRecord,
@@ -284,7 +285,7 @@ export function ImportRowsInspector({
       ]
         .join(' ')
         .toLowerCase();
-      return haystack.includes(q);
+      return haystack.includes(q) || matchesRutSearch(r.rutMasked, q) || matchesRutSearch(r.rutBody, q);
     });
   }, [unifiedRows, rowFilter, search, canCreate]);
 

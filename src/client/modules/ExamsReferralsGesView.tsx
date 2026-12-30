@@ -31,6 +31,7 @@ import {
   getLatestLab,
 } from '../../shared/rulesEngine';
 import { AnalyteType, Patient, Referral, RoleDefinition } from '../../shared/types';
+import { matchesRutSearch } from '../../shared/rut';
 import { pscvApi } from '../api';
 import {
   EmptyState,
@@ -352,7 +353,7 @@ export function ExamsReferralsGesView({
       if (
         q &&
         !row.patient.fullName.toLowerCase().includes(q) &&
-        !row.patient.rutMasked.toLowerCase().includes(q) &&
+        !matchesRutSearch(row.patient.rutMasked, q) &&
         !row.patient.sectorName.toLowerCase().includes(q)
       ) {
         return false;
@@ -459,7 +460,7 @@ export function ExamsReferralsGesView({
         q &&
         !r.patientName.toLowerCase().includes(q) &&
         !r.specialty.toLowerCase().includes(q) &&
-        !r.rutMasked.toLowerCase().includes(q) &&
+        !matchesRutSearch(r.rutMasked, q) &&
         !r.destination.toLowerCase().includes(q)
       ) {
         return false;
@@ -549,7 +550,7 @@ export function ExamsReferralsGesView({
         q &&
         !g.patientName.toLowerCase().includes(q) &&
         !g.problemName.toLowerCase().includes(q) &&
-        !g.rutMasked.toLowerCase().includes(q)
+        !matchesRutSearch(g.rutMasked, q)
       ) {
         return false;
       }

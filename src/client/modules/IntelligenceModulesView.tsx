@@ -54,6 +54,7 @@ import {
   canManageInstitutionalTargets,
   resolveScopedTargets,
 } from '../../shared/targets';
+import { matchesRutSearch } from '../../shared/rut';
 import {
   Cohort,
   CohortCriterion,
@@ -399,7 +400,7 @@ export function IntelligenceModulesView({
       ? matchedPatients.filter(
           (p) =>
             p.fullName.toLowerCase().includes(cohortQ) ||
-            p.rutMasked.toLowerCase().includes(cohortQ) ||
+            matchesRutSearch(p.rutMasked, cohortQ) ||
             p.sectorName.toLowerCase().includes(cohortQ) ||
             p.medications.some((m) => !m.endedAt && m.drugName.toLowerCase().includes(cohortQ))
         )
@@ -1075,7 +1076,7 @@ export function IntelligenceModulesView({
                     nextInd === 'HTA' ? 'COMP_HTA' : nextInd === 'DM2' ? 'COMP_DM2' : 'COMP_LDL';
                   const nextTarget = scopedTargets.find((t) => t.indicatorCode === nextCode);
                   if (nextTarget) {
-                    setSimTargetPct(Math.round(nextTarget.targetPercent));
+                    setSimTargetPct(Math.round(nextTarget.targetPercent * 10) / 10);
                   }
                 }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
@@ -1104,8 +1105,9 @@ export function IntelligenceModulesView({
               </span>
               <input
                 type="range"
-                min={40}
-                max={95}
+                min={1}
+                max={100}
+                step={0.1}
                 value={simTargetPct}
                 onChange={(e) => setSimTargetPct(Number(e.target.value))}
                 className="w-full accent-indigo-600"
@@ -1740,6 +1742,8 @@ export function IntelligenceModulesView({
           matrix={rempMatrix}
           cutDate={remCutDate}
           remYear={remYear}
+          targets={targets}
+          institutionId={institutionId}
           canExportXlsx={canGenerateRemp}
           busy={remBusy}
           onOpenDrilldown={(title, list) => setRemDrilldown({ title, list })}

@@ -30,7 +30,9 @@ import {
   RempMatrixRow,
   RempSectionId,
 } from '../../shared/rempEngine';
-import { Patient } from '../../shared/types';
+import { evaluateTargetStatus } from '../../shared/rulesEngine';
+import { resolveScopedTargets } from '../../shared/targets';
+import { InstitutionalTarget, Patient } from '../../shared/types';
 import {
   ChartTooltip,
   EmptyState,
@@ -44,6 +46,8 @@ interface RempDashboardViewProps {
   matrix: RempMatrixResult;
   cutDate: string;
   remYear: number;
+  targets?: InstitutionalTarget[];
+  institutionId?: string;
   canExportXlsx: boolean;
   busy?: boolean;
   onOpenDrilldown: (title: string, list: Patient[]) => void;
@@ -105,6 +109,8 @@ export function RempDashboardView({
   matrix,
   cutDate,
   remYear,
+  targets = [],
+  institutionId,
   canExportXlsx,
   busy = false,
   onOpenDrilldown,
@@ -211,6 +217,27 @@ export function RempDashboardView({
   const dm2CompPct = pct(dm2CompensatedPatients.length, totalDm2);
   const ldlHighRiskPct = pct(r33?.totals[0] ?? 0, totalRcvAlto);
   const tripleMetaPct = pct(r32?.totals[0] ?? 0, totalDm2);
+
+  const scopedTargets = useMemo(
+    () => resolveScopedTargets(targets, institutionId, remYear),
+    [targets, institutionId, remYear]
+  );
+  const htaTargetEval = useMemo(
+    () => evaluateTargetStatus(htaCompPct, 'COMP_HTA', scopedTargets),
+    [htaCompPct, scopedTargets]
+  );
+  const dm2TargetEval = useMemo(
+    () => evaluateTargetStatus(dm2CompPct, 'COMP_DM2', scopedTargets),
+    [dm2CompPct, scopedTargets]
+  );
+  const targetTone = (status: ReturnType<typeof evaluateTargetStatus>['status']): SemanticTone =>
+    status === 'En meta'
+      ? 'success'
+      : status === 'Brecha moderada'
+      ? 'warning'
+      : status === 'Brecha crítica'
+      ? 'danger'
+      : 'info';
 
   // Pyramid Data (14 age bands F–AG)
   const pyramidTarget = useMemo(() => {
@@ -728,8 +755,14 @@ export function RempDashboardView({
           title="Compensación HTA (<80 y ≥80a)"
           value={`${htaCompPct}%`}
           subValue={`${htaCompensatedPatients.length} / ${totalHta}`}
-          tone={htaCompPct >= 65 ? 'success' : htaCompPct >= 50 ? 'warning' : 'danger'}
-          statusLabel={htaCompPct >= 65 ? 'En meta IAAPS' : 'Bajo meta (65%)'}
+          tone={targetTone(htaTargetEval.status)}
+          statusLabel={htaTargetEval.status}
+          deltaLabel={
+            htaTargetEval.gapPercent !== null
+              ? `${htaTargetEval.gapPercent >= 0 ? '+' : ''}${htaTargetEval.gapPercent}% vs meta ${htaTargetEval.targetPercent}%`
+              : undefined
+          }
+          positiveDelta={(htaTargetEval.gapPercent ?? 0) >= 0}
           rightMeta={`F28=${r28?.totals[0] ?? 0} · F29=${r29?.totals[0] ?? 0}`}
           progressPct={htaCompPct}
           icon={<HeartPulse className="w-3.5 h-3.5" />}
@@ -744,9 +777,15 @@ export function RempDashboardView({
         <KpiCard
           title="Compensación DM2 (<80 y ≥80a)"
           value={`${dm2CompPct}%`}
-          subValue={`${dm2CompensatedPatients.length} / ${totalDm2}`}
-          tone={dm2CompPct >= 55 ? 'success' : dm2CompPct >= 40 ? 'warning' : 'danger'}
+          subValue={`${dm2CompensatedPatients.length}/${totalDm2} · F32 ${tripleMetaPct}%`}
+          tone={targetTone(dm2TargetEval.status)}
           statusLabel={`Triple Meta F32: ${tripleMetaPct}%`}
+          deltaLabel={
+            dm2TargetEval.gapPercent !== null
+              ? `${dm2TargetEval.gapPercent >= 0 ? '+' : ''}${dm2TargetEval.gapPercent}% vs meta ${dm2TargetEval.targetPercent}%`
+              : undefined
+          }
+          positiveDelta={(dm2TargetEval.gapPercent ?? 0) >= 0}
           rightMeta={`F30=${r30?.totals[0] ?? 0} · F31=${r31?.totals[0] ?? 0}`}
           progressPct={dm2CompPct}
           icon={<Activity className="w-3.5 h-3.5" />}

@@ -12,6 +12,7 @@ import {
   User,
 } from 'lucide-react';
 import { computePriorityResolutionMetrics } from '../../shared/rulesEngine';
+import { matchesRutSearch } from '../../shared/rut';
 import {
   Appointment,
   AppointmentStage,
@@ -118,7 +119,7 @@ export function AgendaKanbanView({
         const pat = patientMap.get(a.patientId);
         const match =
           (pat?.fullName.toLowerCase().includes(q) ?? false) ||
-          (pat?.rutMasked.toLowerCase().includes(q) ?? false) ||
+          matchesRutSearch(pat?.rutMasked, q) ||
           a.appointmentType.toLowerCase().includes(q) ||
           a.professionalName.toLowerCase().includes(q) ||
           a.sectorName.toLowerCase().includes(q);

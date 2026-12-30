@@ -18,6 +18,7 @@ import {
   PharmacyPickupStatus,
 } from '../../shared/rulesEngine';
 import { ClinicalNeed, Medication, Patient, RoleDefinition } from '../../shared/types';
+import { matchesRutSearch } from '../../shared/rut';
 import { pscvApi } from '../api';
 import {
   EmptyState,
@@ -127,7 +128,7 @@ export function PharmacyView({
         if (q) {
           const hit =
             patient.fullName.toLowerCase().includes(q) ||
-            patient.rutMasked.toLowerCase().includes(q) ||
+            matchesRutSearch(patient.rutMasked, q) ||
             patient.medications.some((m) => m.drugName.toLowerCase().includes(q));
           if (!hit) return false;
         }

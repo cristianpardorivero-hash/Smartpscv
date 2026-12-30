@@ -42,6 +42,7 @@ import {
   resolveScopedTargets,
   STANDARD_TARGET_CODES,
 } from '../src/shared/targets';
+import { matchesRutSearch, stripRutDots } from '../src/shared/rut';
 
 describe('PSCV Intelligence PRO — Motor Central de Reglas y Estadísticas', () => {
   const seed = buildCureptoSeedState();
@@ -893,5 +894,36 @@ describe('PSCV Intelligence PRO — Motor Central de Reglas y Estadísticas', ()
     expect(canManageInstitutionalTargets(ROLES_CATALOG.MEDICO)).toBe(false);
     expect(canManageInstitutionalTargets(ROLES_CATALOG.SOME)).toBe(false);
     expect(canManageInstitutionalTargets(ROLES_CATALOG.CONSULTA_AUTORIZADA)).toBe(false);
+  });
+
+  it('soporta metas institucionales con decimales (ej. 52,9%) y búsqueda de RUT sin puntos ni guiones', () => {
+    const decimalTargets = [
+      {
+        id: 'tgt-dec-dm2',
+        institutionId: 'inst-curepto',
+        indicatorCode: 'COMP_DM2',
+        indicatorName: 'Compensación Diabetes Mellitus Tipo 2',
+        targetPercent: 52.9,
+        periodYear: 2026,
+        normativeSource: 'Compromiso IAAPS 2026',
+      },
+    ];
+    const eq = evaluateTargetStatus(52.9, 'COMP_DM2', decimalTargets);
+    expect(eq.targetPercent).toBe(52.9);
+    expect(eq.gapPercent).toBe(0);
+    expect(eq.status).toBe('En meta');
+
+    const below = evaluateTargetStatus(52.0, 'COMP_DM2', decimalTargets);
+    expect(below.gapPercent).toBe(-0.9);
+    expect(below.status).toBe('Brecha moderada');
+
+    expect(stripRutDots('12.345.678-9')).toBe('12345678-9');
+    expect(matchesRutSearch('7.867.396-*', '7867396')).toBe(true);
+    expect(matchesRutSearch('7.867.396-*', '7867396-*')).toBe(true);
+    expect(matchesRutSearch('7.867.396-*', '7.867.396')).toBe(true);
+    expect(matchesRutSearch('12.345.678-9', '123456789')).toBe(true);
+    expect(matchesRutSearch('12.345.678-9', '12345678-9')).toBe(true);
+    expect(matchesRutSearch('12.345.678-9', '9999999')).toBe(false);
+    expect(matchesRutSearch('12.345.678-9', '.')).toBe(false);
   });
 });

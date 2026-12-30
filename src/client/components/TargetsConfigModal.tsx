@@ -114,8 +114,12 @@ export function InstitutionalTargetsEditor({
   ) => {
     setSuccessMsg(null);
     setErrorMsg(null);
+    const nextValue =
+      field === 'targetPercent'
+        ? value.replace(/[^\d.,]/g, '').replace(/([.,].*)[.,]/g, '$1')
+        : value;
     setRows((prev) =>
-      prev.map((r) => (r.indicatorCode === code ? { ...r, [field]: value } : r))
+      prev.map((r) => (r.indicatorCode === code ? { ...r, [field]: nextValue } : r))
     );
   };
 
@@ -351,12 +355,11 @@ export function InstitutionalTargetsEditor({
                     </span>
                     <div className="flex items-center gap-1">
                       <input
-                        type="number"
-                        min={1}
-                        max={100}
-                        step={0.5}
+                        type="text"
+                        inputMode="decimal"
                         disabled={!canEdit}
                         aria-label={`Meta porcentual para ${row.shortLabel}`}
+                        placeholder="Ej. 52,9"
                         value={row.targetPercent}
                         onChange={(e) =>
                           handleRowChange(row.indicatorCode, 'targetPercent', e.target.value)
@@ -368,9 +371,9 @@ export function InstitutionalTargetsEditor({
                   </div>
                   <input
                     type="range"
-                    min={10}
+                    min={1}
                     max={100}
-                    step={1}
+                    step={0.1}
                     disabled={!canEdit}
                     aria-label={`Deslizador meta para ${row.shortLabel}`}
                     value={validTarget ?? 70}

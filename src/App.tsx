@@ -38,6 +38,7 @@ import {
   X,
 } from 'lucide-react';
 import { onAuthUnauthorized, pscvApi, setAuthToken, SsoUserProfile } from './client/api';
+import { matchesRutSearch } from './shared/rut';
 import { PatientQuickDrawer } from './client/components/PatientQuickDrawer';
 import { ModalDialog, SideDrawer, SkeletonRows } from './client/components/ui';
 import { AgendaKanbanView } from './client/modules/AgendaKanbanView';
@@ -451,8 +452,8 @@ export default function App() {
       .filter(
         (p) =>
           p.fullName.toLowerCase().includes(q) ||
-          p.rutMasked.toLowerCase().includes(q) ||
-          p.externalEhrId.toLowerCase().includes(q)
+          matchesRutSearch(p.rutMasked, q) ||
+          matchesRutSearch(p.externalEhrId, q)
       )
       .slice(0, 6);
   }, [globalSearch, workspace]);

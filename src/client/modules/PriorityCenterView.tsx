@@ -37,6 +37,7 @@ import {
   UserAccount,
 } from '../../shared/types';
 import { pscvApi } from '../api';
+import { matchesRutSearch } from '../../shared/rut';
 import {
   EmptyState,
   SideDrawer,
@@ -359,7 +360,7 @@ export function PriorityCenterView({
       if (q) {
         const matchPatient =
           row.patient.fullName.toLowerCase().includes(q) ||
-          row.patient.rutMasked.toLowerCase().includes(q) ||
+          matchesRutSearch(row.patient.rutMasked, q) ||
           row.responsibleName.toLowerCase().includes(q);
         const matchNeed = row.allNeeds.some(
           (n) => n.needType.toLowerCase().includes(q) || n.ruleCode.toLowerCase().includes(q)
@@ -424,7 +425,7 @@ export function PriorityCenterView({
             n.needType.toLowerCase().includes(q) ||
             n.ruleCode.toLowerCase().includes(q) ||
             (pat?.fullName.toLowerCase().includes(q) ?? false) ||
-            (pat?.rutMasked.toLowerCase().includes(q) ?? false);
+            matchesRutSearch(pat?.rutMasked, q);
           if (!match) return false;
         }
         return true;

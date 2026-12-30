@@ -11,6 +11,7 @@ import {
   User,
 } from 'lucide-react';
 import { ContactAttempt, Patient, RescueProcess, RoleDefinition } from '../../shared/types';
+import { matchesRutSearch } from '../../shared/rut';
 import { pscvApi } from '../api';
 import {
   EmptyState,
@@ -79,7 +80,7 @@ export function ContinuityRescueView({
       if (q) {
         const match =
           (pat?.fullName.toLowerCase().includes(q) ?? false) ||
-          (pat?.rutMasked.toLowerCase().includes(q) ?? false) ||
+          matchesRutSearch(pat?.rutMasked, q) ||
           (pat?.sectorName.toLowerCase().includes(q) ?? false) ||
           r.reasonCategory.toLowerCase().includes(q);
         if (!match) return false;
